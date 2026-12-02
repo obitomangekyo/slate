@@ -1,45 +1,76 @@
 import type { SlateSummary } from "@slate/shared";
 import { Link } from "@tanstack/react-router";
 import { formatDistanceToNow } from "date-fns";
+import parse from "html-react-parser";
 import { NavArrowRight, Star } from "iconoir-react";
-import type { CSSProperties } from "react";
+import type { ComponentProps, CSSProperties, ReactElement } from "react";
 import { useCallback, useMemo } from "react";
+import { useMeasure } from "react-use";
+import { Avatar, AvatarBadge, AvatarGroup, AvatarGroupCount } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { sanitizeNoteContent } from "#/features/board/note-content";
+import type { SlatePresence } from "#/lib/board-socket";
 import { useToggleStarredMutation } from "#/lib/slates";
 
-const dotGridStyle = {
-  backgroundImage: "radial-gradient(var(--color-line) 1px, transparent 1px)",
-  backgroundSize: "4px 4px",
-} satisfies CSSProperties;
-
 function SlatePreview({ slate }: { slate: SlateSummary }) {
-  const nodeStyles = useMemo(
+  const [previewRef, previewRect] = useMeasure<HTMLDivElement>();
+  const boardBounds = useMemo(() => {
+    if (slate.previewNodes.length === 0) return { x: 0, y: 0, width: 1, height: 1 };
+    const left = Math.min(...slate.previewNodes.map((node) => node.position.x));
+    const top = Math.min(...slate.previewNodes.map((node) => node.position.y));
+    const right = Math.max(
+      ...slate.previewNodes.map((node) => node.position.x + node.dimensions.width),
+    );
+    const bottom = Math.max(
+      ...slate.previewNodes.map((node) => node.position.y + node.dimensions.height),
+    );
+    const padding = 24;
+    return {
+      x: left - padding,
+      y: top - padding,
+      width: right - left + padding * 2,
+      height: bottom - top + padding * 2,
+    };
+  }, [slate.previewNodes]);
+  const scale = Math.min(
+    1,
+    (previewRect.width - 20) / boardBounds.width,
+    (previewRect.height - 20) / boardBounds.height,
+  );
+  const boardStyle = useMemo(
     () =>
-      slate.previewNodes.map((node, index) => ({
-        left: `${12 + ((Math.abs(node.position.x) + index * 19) % 68)}%`,
-        top: `${12 + ((Math.abs(node.position.y) + index * 23) % 55)}%`,
-      })),
-    [slate.previewNodes],
+      ({
+        position: "absolute",
+        left: "50%",
+        top: "50%",
+        width: boardBounds.width,
+        height: boardBounds.height,
+        marginLeft: -boardBounds.width / 2,
+        marginTop: -boardBounds.height / 2,
+        transform: `scale(${Math.max(0, scale)})`,
+        transformOrigin: "center",
+        backgroundImage: "radial-gradient(circle, var(--color-line) 1px, transparent 1.1px)",
+        backgroundSize: "24px 24px",
+      }) satisfies CSSProperties,
+    [boardBounds.height, boardBounds.width, scale],
   );
 
   return (
     <figure
-      className="bg-paper border-line relative h-32 overflow-hidden rounded-t-[inherit] border-b"
+      ref={previewRef}
       aria-label={`Canvas preview with ${slate.previewNodes.length} visible notes`}
+      className="bg-paper border-line relative h-32 overflow-hidden rounded-t-[inherit] border-b"
     >
-      {/* A few real notes make it easy to recognize a board without opening it. */}
-      <div className="absolute inset-0 opacity-50" style={dotGridStyle} />
       {slate.previewNodes.length ? (
-        slate.previewNodes.map((node, index) => (
-          <div
-            key={`${node.position.x}-${node.position.y}-${node.content}`}
-            className={`absolute flex max-h-14 min-h-9 w-24 items-center overflow-hidden rounded-xs border p-2 text-[9px] leading-tight shadow-sm ${node.tone === "clay" ? "border-clay/40 bg-clay/15" : node.tone === "mineral" ? "border-mineral/40 bg-mineral/15" : node.tone === "citron" ? "border-citron/50 bg-citron/25" : "border-line bg-paper-raised"}`}
-            style={nodeStyles[index]}
-          >
-            <span className="line-clamp-3">{node.content || "A note on the canvas"}</span>
+        <div aria-hidden="true" className="absolute inset-0">
+          <div style={boardStyle}>
+            {slate.previewNodes.map((node) => (
+              <SlatePreviewNote key={node.id} node={node} boardBounds={boardBounds} />
+            ))}
           </div>
-        ))
+        </div>
       ) : (
         <div className="text-muted absolute inset-0 grid place-items-center text-xs">
           An open canvas, ready for ideas
@@ -52,7 +83,116 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
   );
 }
 
-export function RecentSlateCard({ slate }: { slate: SlateSummary }) {
+function SlatePreviewNote({
+  node,
+  boardBounds,
+}: {
+  node: SlateSummary["previewNodes"][number];
+  boardBounds: { x: number; y: number; width: number; height: number };
+}) {
+  const style = useMemo(
+    () => ({
+      left: node.position.x - boardBounds.x,
+      top: node.position.y - boardBounds.y,
+      width: node.dimensions.width,
+      height: node.dimensions.height,
+    }),
+    [
+      boardBounds.x,
+      boardBounds.y,
+      node.dimensions.height,
+      node.dimensions.width,
+      node.position.x,
+      node.position.y,
+    ],
+  );
+  const content = useMemo(() => sanitizeNoteContent(node.content), [node.content]);
+
+  return (
+    <div
+      className={`absolute box-border overflow-hidden rounded-sm border p-3.5 text-sm/relaxed shadow-sm ${NOTE_PREVIEW_TONES[node.tone]}`}
+      style={style}
+    >
+      <div className="[&_blockquote]:border-line [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_em]:italic [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_pre]:overflow-hidden [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5">
+        {node.content.trim() ? parse(content) : null}
+      </div>
+    </div>
+  );
+}
+
+const NOTE_PREVIEW_TONES = {
+  paper: "border-line bg-paper-raised text-ink",
+  mineral: "border-mineral/45 bg-mineral/12 text-ink",
+  clay: "border-clay/45 bg-clay/12 text-ink",
+  citron: "border-ink/20 bg-citron/35 text-ink",
+} as const;
+
+const EMPTY_PRESENCE: SlatePresence["users"] = [];
+
+function getInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toLocaleUpperCase() ?? "")
+    .join("");
+}
+
+type TooltipRender = Exclude<
+  NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
+  ReactElement
+>;
+
+function SlatePresenceAvatars({ users }: { users: SlatePresence["users"] }) {
+  const visibleUsers = useMemo(() => users.slice(0, 4), [users]);
+  const names = users.map((user) => user.name).join(", ");
+  const renderTrigger: TooltipRender = useCallback(
+    (props) => (
+      <button
+        {...props}
+        type="button"
+        aria-label={`${users.length} people currently in this slate: ${names}`}
+        className="text-muted hover:text-ink focus-visible:outline-mineral flex items-center gap-2 rounded-xs text-xs focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        <AvatarGroup>
+          {visibleUsers.map((user) => (
+            <Avatar key={user.userId} size="sm" className="size-5" aria-hidden="true">
+              <span className="bg-paper text-ink flex size-full items-center justify-center rounded-full text-[9px] font-medium">
+                {getInitials(user.name)}
+              </span>
+              <AvatarBadge className="ring-paper-raised size-1.5 bg-emerald-500" />
+            </Avatar>
+          ))}
+          {users.length > visibleUsers.length ? (
+            <AvatarGroupCount className="bg-paper ring-paper-raised size-5 text-[9px]">
+              +{users.length - visibleUsers.length}
+            </AvatarGroupCount>
+          ) : null}
+        </AvatarGroup>
+        <span>Here now</span>
+      </button>
+    ),
+    [names, users, visibleUsers],
+  );
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={renderTrigger} />
+      <TooltipContent>
+        <p className="font-medium">Currently in this slate</p>
+        <p>{names}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function RecentSlateCard({
+  slate,
+  activeUsers = EMPTY_PRESENCE,
+}: {
+  slate: SlateSummary;
+  activeUsers?: SlatePresence["users"];
+}) {
   const starMutation = useToggleStarredMutation();
   const slateRouteParams = useMemo(() => ({ slateId: slate.id }), [slate.id]);
   const toggleStar = useCallback(
@@ -84,6 +224,11 @@ export function RecentSlateCard({ slate }: { slate: SlateSummary }) {
           />
         </div>
       </Link>
+      {activeUsers.length > 0 ? (
+        <div className="border-line flex justify-end border-t px-3 py-2">
+          <SlatePresenceAvatars users={activeUsers} />
+        </div>
+      ) : null}
       <Button
         type="button"
         variant="ghost"

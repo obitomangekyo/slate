@@ -11,7 +11,7 @@
     }
   },
   "scripts": {
-    "dev": "node --conditions=development --env-file-if-exists=../../.env --watch src/index.ts",
+    "dev": "node --conditions=development --env-file-if-exists=.env --watch src/index.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc && cp -r src/email-templates dist/email-templates",
     "start": "node dist/index.js"
@@ -26,7 +26,8 @@
     "mongoose": "^9.12.2",
     "nodemailer": "^7.0.13",
     "pino": "^10.4.0",
-    "pino-http": "^11.0.0"
+    "pino-http": "^11.0.0",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",

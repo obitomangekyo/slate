@@ -37,7 +37,10 @@ import {
   SelectValue,
 } from "#/components/ui/select";
 import { WorkspaceHeader } from "#/components/workspace-header";
+import { useSlatesPresence } from "#/features/board/useSlatesPresence";
 import { useCreateSlateMutation, useSlatePagesQuery } from "#/lib/slates";
+
+const EMPTY_ACTIVE_USERS: { userId: string; name: string }[] = [];
 
 export const Route = createFileRoute("/_is_in/")({
   head: () => ({ meta: [{ title: "Home · Slate" }] }),
@@ -101,6 +104,8 @@ function RouteComponent() {
     () => query.data?.pages.flatMap((page) => page.slates) ?? [],
     [query.data],
   );
+  const visibleSlateIds = useMemo(() => slates.map((slate) => slate.id), [slates]);
+  const presenceBySlate = useSlatesPresence(visibleSlateIds);
   const refetchSlates = useCallback(() => refetch(), [refetch]);
   const retryNextPage = useCallback(() => fetchNextPage(), [fetchNextPage]);
 
@@ -202,7 +207,11 @@ function RouteComponent() {
             slates.length ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
                 {slates.map((slate) => (
-                  <RecentSlateCard key={slate.id} slate={slate} />
+                  <RecentSlateCard
+                    key={slate.id}
+                    slate={slate}
+                    activeUsers={presenceBySlate[slate.id] ?? EMPTY_ACTIVE_USERS}
+                  />
                 ))}
               </div>
             ) : search || appliedFilters.starred !== "all" || appliedFilters.scope !== "all" ? (

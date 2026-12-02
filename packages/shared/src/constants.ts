@@ -16,8 +16,9 @@ export const MIN_NOTE_DIMENSIONS = {
   height: 110,
 } as const;
 
-// Text limits are enforced at both the form and API boundaries.
-export const MAX_NOTE_CONTENT_LENGTH = 2000;
+// Keep editable text short while allowing its serialized rich text markup through the API.
+export const MAX_NOTE_TEXT_LENGTH = 2_000;
+export const MAX_NOTE_CONTENT_LENGTH = 128_000;
 export const MAX_EDGE_LABEL_LENGTH = 120;
 export const MAX_SLATE_TITLE_LENGTH = 100;
 // A saved title needs at least one visible character after trimming spaces.

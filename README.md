@@ -7,7 +7,7 @@
 
 Slate brings spatial thinking to retrospectives and story mapping. The workspace uses a calm, tactile paper-and-ink interface, while the board supports camera movement, pan, pinch, scroll, and zoom controls as it grows into a collaborative canvas.
 
-> The project is under active development. The workspace, authentication flows, shared contracts, and interactive board foundation are available; live collaboration and persistent board editing are still evolving.
+> The project is under active development. Board notes now persist to MongoDB, are cached in IndexedDB for offline recovery, and sync between collaborators over Socket.IO.
 
 ## Built with
 
@@ -15,12 +15,15 @@ Slate brings spatial thinking to retrospectives and story mapping. The workspace
 - **API:** Express 5, Mongoose/MongoDB, jose, Zod, Pino, Nodemailer
 - **Workspace:** pnpm workspaces, shared contracts, Oxlint, Biome, Lefthook
 - **Operations:** GitHub Actions CI, Fly.io deployment, Sentry/GlitchTip browser reporting
-- **Collaborative stack:** REST credentials, HTTP-only sessions, Google OAuth, and shared canvas schemas
+- **Collaborative stack:** Socket.IO board rooms, HTTP-only sessions, IndexedDB recovery, and version-checked note changes
 
 ## Current capabilities
 
 - **Account access:** password registration and login, email verification, Google OAuth, session refresh, logout, and current-user lookup
 - **Spatial workspace:** a responsive slate library and an interactive dot-grid board
+- **Persistent notes:** note creation, editing, moving, tone changes, and deletion save to MongoDB and recover from IndexedDB when offline
+- **Board activity:** collaborators see a shared recent-change feed and can undo or redo an entry when the affected note has no conflicting newer edit
+- **Live board updates:** Socket.IO broadcasts saved changes; other open boards refresh on events instead of polling
 - **Natural board navigation:** drag/pan, trackpad scrolling, pinch gestures, wheel zoom, keyboard zoom, and camera reset
 - **Sharp rendering:** canvas resolution tracking and redraw coordination across desktop and high-density displays
 - **Shared data contracts:** Zod schemas for authentication, users, canvas nodes, edges, points, dimensions, and slate metadata
@@ -50,7 +53,7 @@ slate/
 ## Requirements
 
 - Node.js 26.13.1
-- pnpm 12.21.0
+- pnpm 12.23.0
 - MongoDB, local or hosted
 - Gmail or another configured Nodemailer account for verification email
 - Google OAuth credentials for Google sign-in
@@ -152,7 +155,7 @@ Slate is progressing toward:
 - share links and presence indicators
 - search, history, export, and board templates
 
-The live implementation is intentionally transparent about this boundary: the workspace and board camera exist today, while collaboration and persistence are next-stage features.
+The board supports live note and activity updates today. Live cursors and simultaneous character-level co-editing remain future work.
 
 ## Keeping the README current
 

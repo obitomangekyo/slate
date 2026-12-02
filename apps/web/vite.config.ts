@@ -1,3 +1,4 @@
+import { cwd } from "node:process";
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -8,12 +9,11 @@ import svgr from "vite-plugin-svgr";
 
 const config = defineConfig(({ mode }) => {
   // Keep the workspace-root .env authoritative and use its API origin for both proxies.
-  const environment = loadEnv(mode, "../..", "VITE_");
+  const environment = loadEnv(mode, cwd(), "VITE_");
   // Use a local default so a new checkout can proxy to the local API immediately.
   const apiServerUrl = environment.VITE_API_URL || "http://localhost:3001";
 
   return {
-    envDir: "../..",
     resolve: { tsconfigPaths: true },
     server: {
       proxy: {
@@ -21,6 +21,12 @@ const config = defineConfig(({ mode }) => {
         "/api": {
           target: apiServerUrl,
           changeOrigin: true,
+        },
+        // Proxy Socket.IO's upgrade request to the same API as board HTTP calls.
+        "/socket.io": {
+          target: apiServerUrl,
+          changeOrigin: true,
+          ws: true,
         },
       },
     },
@@ -32,7 +38,11 @@ const config = defineConfig(({ mode }) => {
         rollupConfig: { external: [/^@sentry\//] },
       }),
       tailwindcss(),
-      tanstackStart(),
+      tanstackStart({
+        spa: {
+          enabled: true,
+        },
+      }),
       viteReact(),
       svgr(),
     ],
