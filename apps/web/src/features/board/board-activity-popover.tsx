@@ -1,0 +1,160 @@
+import type { ApiSuccessResponse, BoardActivity } from "@slate/shared";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { formatDistanceToNow } from "date-fns";
+import { Clock, RefreshDouble } from "iconoir-react";
+import { type UIEvent, useCallback, useMemo, useState } from "react";
+import { Button } from "#/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "#/components/ui/popover";
+import { Skeleton } from "#/components/ui/skeleton";
+import { api } from "#/lib/api";
+
+const ACTIVITY_PAGE_SIZE = 25;
+
+// Activity has its own query and scroll container so the board dock stays focused on board tools.
+export function BoardActivityPopover({ slateId }: { slateId: string }) {
+  const [open, setOpen] = useState(false);
+  const activityQuery = useInfiniteQuery({
+    queryKey: ["boards", slateId, "activity"],
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const { data } = await api.get<
+        ApiSuccessResponse<{ activities: BoardActivity[]; nextCursor: string | null }>
+      >(`/boards/${slateId}/activity`, {
+        params: { limit: ACTIVITY_PAGE_SIZE, ...(pageParam && { cursor: pageParam }) },
+      });
+      return data.data;
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled: open,
+  });
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, refetch } = activityQuery;
+  const historyTrigger = useMemo(
+    () => (
+      <Button size="sm" variant="ghost" aria-label="Board activity">
+        History
+      </Button>
+    ),
+    [],
+  );
+  const handleRetry = useCallback(() => refetch(), [refetch]);
+  const activities = activityQuery.data?.pages.flatMap((page) => page.activities) ?? [];
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) {
+      fetchNextPage();
+    }
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  const handleScroll = useCallback(
+    (event: UIEvent<HTMLOListElement>) => {
+      const list = event.currentTarget;
+      if (list.scrollHeight - list.scrollTop - list.clientHeight < 72) loadMore();
+    },
+    [loadMore],
+  );
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={historyTrigger} />
+      <PopoverContent
+        side="top"
+        align="center"
+        className="w-[min(25rem,calc(100vw-1.5rem))] gap-0 overflow-hidden p-0"
+      >
+        <PopoverHeader className="border-line border-b px-4 py-3">
+          <PopoverTitle className="text-sm font-semibold">Board activity</PopoverTitle>
+          <PopoverDescription className="text-xs">
+            Recent changes from everyone on this board
+          </PopoverDescription>
+        </PopoverHeader>
+        <ol
+          aria-label="Recent board changes"
+          onScroll={handleScroll}
+          className="divide-line max-h-[min(60vh,28rem)] min-h-28 divide-y overflow-y-auto overscroll-contain"
+        >
+          {activityQuery.isPending && <ActivitySkeleton />}
+          {activityQuery.isError && (
+            <li className="px-4 py-7 text-center">
+              <p className="text-sm font-medium">Couldn’t load board activity</p>
+              <p className="text-muted mt-1 text-xs">Try again when the connection is available.</p>
+              <Button className="mt-3" size="sm" variant="outline" onClick={handleRetry}>
+                <RefreshDouble /> Try again
+              </Button>
+            </li>
+          )}
+          {activityQuery.isSuccess && activities.length === 0 && (
+            <li className="grid justify-items-center px-6 py-9 text-center">
+              <span className="bg-mineral/10 text-mineral-dark mb-3 grid size-10 place-items-center rounded-full">
+                <Clock className="size-5" />
+              </span>
+              <p className="text-sm font-medium">A fresh start</p>
+              <p className="text-muted mt-1 max-w-52 text-xs leading-relaxed">
+                Saved changes will appear here as you and your collaborators work.
+              </p>
+            </li>
+          )}
+          {activities.map((activity) => (
+            <ActivityItem key={activity.id} activity={activity} />
+          ))}
+          {activityQuery.isFetchingNextPage && <ActivitySkeleton rows={2} />}
+          {activityQuery.hasNextPage && !activityQuery.isFetchingNextPage && (
+            <li className="p-2 text-center">
+              <Button size="sm" variant="ghost" onClick={loadMore}>
+                Load more activity
+              </Button>
+            </li>
+          )}
+          {activityQuery.isSuccess && !activityQuery.hasNextPage && activities.length > 0 && (
+            <li className="text-muted px-4 py-3 text-center text-[11px]">You’re all caught up</li>
+          )}
+        </ol>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
+  const skeletonKeys = [
+    "activity-row-one",
+    "activity-row-two",
+    "activity-row-three",
+    "activity-row-four",
+  ];
+  return (
+    <>
+      {skeletonKeys.slice(0, rows).map((key) => (
+        <li key={key} aria-hidden="true" className="px-4 py-3.5">
+          <Skeleton className="h-3.5 w-4/5" />
+          <Skeleton className="mt-2 h-3 w-2/5" />
+        </li>
+      ))}
+    </>
+  );
+}
+
+function ActivityItem({ activity }: { activity: BoardActivity }) {
+  return (
+    <li className="flex items-start justify-between gap-3 px-4 py-3">
+      <div className="min-w-0">
+        <p className="text-ink text-sm leading-snug">
+          <span className="font-medium">{activity.actorName}</span> {activity.summary}
+        </p>
+        <time className="text-muted mt-1.5 block text-xs" dateTime={activity.createdAt}>
+          {formatDistanceToNow(new Date(activity.createdAt), { addSuffix: true })}
+        </time>
+        {activity.historyAction === "undo" && activity.redoAvailable ? (
+          <span className="text-mineral-dark mt-1 block text-xs">Ready to redo</span>
+        ) : activity.undoneAt ? (
+          <span className="text-muted mt-1 block text-xs">
+            {activity.historyAction === "undo" ? "Redone" : "Undone"}
+          </span>
+        ) : null}
+      </div>
+    </li>
+  );
+}

@@ -12,6 +12,7 @@ import { sendSlateInvitation } from "#/lib/email";
 import { HttpError, sendGeneralError, sendSuccess } from "#/lib/httpErrors";
 import { requireAuth, requireSlateAccess } from "#/middleware/auth";
 import { validateRequest } from "#/middleware/validateRequest";
+import { BoardActivityModel } from "#/models/boardActivity";
 import { CanvasEdgeModel } from "#/models/edge";
 import { CanvasNodeModel } from "#/models/node";
 import { SlateModel } from "#/models/slate";
@@ -436,34 +437,45 @@ slatesRouter.get(
 
       const slateIds = slates.map((s) => s._id);
       // `aggregate` is MongoDB's pipeline tool: match notes on this page, count them,
-      // and keep only seven recent notes to draw the little preview on each card.
-      const nodeStats = await CanvasNodeModel.aggregate([
-        // Only look at notes belonging to the slates we are about to return.
-        { $match: { slateId: { $in: slateIds } } },
-        // Newest notes come first, so `$firstN` below picks the seven newest for each slate.
-        { $sort: { updatedAt: -1 } },
-        {
-          // Make one result per slate; MongoDB puts the grouped slate ID in `_id`.
-          $group: {
-            _id: "$slateId",
-            // `$sum: 1` adds one for every note in this slate's group.
-            count: { $sum: 1 },
-            // `$firstN` keeps only seven items from the sorted group, with just preview fields.
-            previewNodes: {
-              $firstN: {
-                n: 7,
-                input: {
-                  content: "$content",
-                  position: "$position",
-                  dimensions: "$dimensions",
-                  tone: "$tone",
+      // and keep a small selection of recent notes for the card preview.
+      const [nodeStats, activityStats] = await Promise.all([
+        CanvasNodeModel.aggregate([
+          // Only look at notes belonging to the slates we are about to return.
+          { $match: { slateId: { $in: slateIds } } },
+          // The preview only needs the seven most recently changed notes.
+          { $sort: { updatedAt: -1, _id: 1 } },
+          {
+            // Make one result per slate; MongoDB puts the grouped slate ID in `_id`.
+            $group: {
+              _id: "$slateId",
+              // `$sum: 1` adds one for every note in this slate's group.
+              count: { $sum: 1 },
+              // Preserve real coordinates while keeping the response to seven notes.
+              previewNodes: {
+                $firstN: {
+                  n: 7,
+                  input: {
+                    id: { $toString: "$_id" },
+                    content: "$content",
+                    position: "$position",
+                    dimensions: "$dimensions",
+                    tone: "$tone",
+                  },
                 },
               },
+              latestNodeUpdatedAt: { $max: "$updatedAt" },
             },
           },
-        },
+        ]),
+        BoardActivityModel.aggregate([
+          { $match: { slateId: { $in: slateIds } } },
+          { $group: { _id: "$slateId", latestActivityAt: { $max: "$createdAt" } } },
+        ]),
       ]);
       const statsMap = new Map(nodeStats.map((stats) => [stats._id.toString(), stats]));
+      const activityMap = new Map(
+        activityStats.map((stats) => [stats._id.toString(), stats.latestActivityAt]),
+      );
 
       const payload = slates.map((slate) => ({
         id: slate._id.toString(),
@@ -472,7 +484,13 @@ slatesRouter.get(
         starred: slate.starred,
         createdAt: slate.createdAt.toISOString(),
         nodeCount: statsMap.get(slate._id.toString())?.count ?? 0,
-        updatedAt: slate.updatedAt.toISOString(),
+        updatedAt: new Date(
+          Math.max(
+            slate.updatedAt.getTime(),
+            statsMap.get(slate._id.toString())?.latestNodeUpdatedAt?.getTime() ?? 0,
+            activityMap.get(slate._id.toString())?.getTime() ?? 0,
+          ),
+        ).toISOString(),
         previewNodes: statsMap.get(slate._id.toString())?.previewNodes ?? [],
       }));
 

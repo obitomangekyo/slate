@@ -1,0 +1,539 @@
+import { type CanvasNode, MIN_NOTE_DIMENSIONS, NODE_TONES, type NodeTone } from "@slate/shared";
+import { cn } from "cn";
+import parse from "html-react-parser";
+import { Trash } from "iconoir-react";
+import {
+  type ComponentProps,
+  type KeyboardEvent,
+  type MouseEvent,
+  memo,
+  type PointerEvent,
+  type ReactElement,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { ButtonGroup } from "#/components/ui/button-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { RichTextEditor } from "#/features/board/note/rich-text-editor";
+import { sanitizeNoteContent } from "#/features/board/note-content";
+import { useBoardStore } from "#/features/board/useBoardStore";
+import { boardSocket } from "#/lib/board-socket";
+
+type TooltipRender = Exclude<
+  NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
+  ReactElement
+>;
+
+const TONE_STYLES: Record<NodeTone, string> = {
+  paper: "border-line bg-paper-raised text-ink",
+  mineral: "border-mineral/45 bg-mineral/12 text-ink",
+  clay: "border-clay/45 bg-clay/12 text-ink",
+  citron: "border-ink/20 bg-citron/35 text-ink",
+};
+
+const TONE_SWATCH_STYLES: Record<NodeTone, string> = {
+  paper: "bg-paper-raised border-line",
+  mineral: "bg-mineral border-deep-mineral",
+  clay: "bg-clay border-ink/25",
+  citron: "bg-citron border-ink/25",
+};
+
+interface NoteProps {
+  nodeId: string;
+  screenToWorld: (screenX: number, screenY: number) => { x: number; y: number };
+  viewportRef: RefObject<HTMLDivElement | null>;
+  panCameraByScreenDistance: (x: number, y: number) => void;
+  canEdit: boolean;
+  flushPendingChanges: () => Promise<boolean>;
+}
+
+export const Note = memo(function Note({ nodeId, ...dragOptions }: NoteProps) {
+  const node = useBoardStore((state) => state.nodes[nodeId]);
+  return node ? <NoteCard node={node} {...dragOptions} /> : null;
+});
+
+const NoteCard = memo(function NoteCard({
+  node,
+  screenToWorld,
+  viewportRef,
+  panCameraByScreenDistance,
+  canEdit,
+  flushPendingChanges,
+}: {
+  node: CanvasNode;
+  screenToWorld: NoteProps["screenToWorld"];
+  viewportRef: NoteProps["viewportRef"];
+  panCameraByScreenDistance: NoteProps["panCameraByScreenDistance"];
+  canEdit: boolean;
+  flushPendingChanges: () => Promise<boolean>;
+}) {
+  const nodeId = node.id;
+  const isSelected = useBoardStore((state) => state.selectedNodeId === nodeId);
+  const isEditing = useBoardStore((state) => state.editingNodeId === nodeId);
+  const selectNode = useBoardStore((state) => state.selectNode);
+  const setEditingNode = useBoardStore((state) => state.setEditingNode);
+  const moveNode = useBoardStore((state) => state.moveNode);
+  const resizeNode = useBoardStore((state) => state.resizeNode);
+  const updateNodeContent = useBoardStore((state) => state.updateNodeContent);
+
+  // Remember the pointer's location and where it grabbed the card. That keeps
+  // the same part of the card under the pointer throughout the drag.
+  const dragOrigin = useRef<{
+    pointerX: number;
+    pointerY: number;
+    offsetWorldX: number;
+    offsetWorldY: number;
+  } | null>(null);
+  // Keep the starting size and world-space pointer so zoom never changes resize speed.
+  const resizeOrigin = useRef<{
+    pointerId: number;
+    pointerX: number;
+    pointerY: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  // Limit transient cursor-driven packets while still showing collaborators each drag promptly.
+  const lastPreviewAt = useRef(0);
+  const emitPreview = useCallback(
+    (
+      changes: {
+        position?: { x: number; y: number };
+        dimensions?: { width: number; height: number };
+      },
+      force = false,
+    ) => {
+      const now = performance.now();
+      if (!force && now - lastPreviewAt.current < 80) return;
+      lastPreviewAt.current = now;
+      if (boardSocket.connected) {
+        boardSocket.emit("board:preview", { slateId: node.slateId, nodeId: node.id, ...changes });
+      }
+    },
+    [node.id, node.slateId],
+  );
+  // These refs let one animation loop follow the pointer without React state
+  // updates for every tiny timing detail.
+  const autoPanFrameId = useRef<number | null>(null);
+  const lastAutoPanFrameAt = useRef<number | null>(null);
+  const autoPanTick = useRef<FrameRequestCallback>(() => {});
+
+  const moveDraggedNote = useCallback(() => {
+    const origin = dragOrigin.current;
+    if (!origin) return;
+    // The camera may have moved since the last pointer event. Convert the
+    // latest screen position back to board coordinates before moving the card.
+    const pointerPosition = screenToWorld(origin.pointerX, origin.pointerY);
+    const position = {
+      x: Math.round(pointerPosition.x - origin.offsetWorldX),
+      y: Math.round(pointerPosition.y - origin.offsetWorldY),
+    };
+    moveNode(node.id, position);
+    emitPreview({ position });
+  }, [emitPreview, moveNode, node.id, screenToWorld]);
+
+  const stopAutoPan = useCallback(() => {
+    if (autoPanFrameId.current !== null) {
+      cancelAnimationFrame(autoPanFrameId.current);
+      autoPanFrameId.current = null;
+    }
+    lastAutoPanFrameAt.current = null;
+  }, []);
+
+  const autoPanFrame = useCallback<FrameRequestCallback>(
+    (timestamp) => {
+      const origin = dragOrigin.current;
+      const viewport = viewportRef.current;
+      if (!origin || !viewport) {
+        stopAutoPan();
+        return;
+      }
+
+      const bounds = viewport.getBoundingClientRect();
+      const velocityX = edgePanVelocity(origin.pointerX, bounds.left, bounds.right);
+      const velocityY = edgePanVelocity(origin.pointerY, bounds.top, bounds.bottom);
+      const previousFrameAt = lastAutoPanFrameAt.current;
+      lastAutoPanFrameAt.current = timestamp;
+      if (previousFrameAt !== null && (velocityX !== 0 || velocityY !== 0)) {
+        // A pointer held near an edge keeps panning the board. Then put the
+        // card back under that pointer so the drag feels connected.
+        const elapsedSeconds = Math.min((timestamp - previousFrameAt) / 1000, 0.05);
+        panCameraByScreenDistance(velocityX * elapsedSeconds, velocityY * elapsedSeconds);
+      }
+      // Use one animation frame for the card move. Fast mouse events can arrive
+      // several times before the screen refreshes, so coalesce them here.
+      moveDraggedNote();
+
+      if (velocityX === 0 && velocityY === 0) {
+        stopAutoPan();
+        return;
+      }
+
+      autoPanFrameId.current = requestAnimationFrame(autoPanTick.current);
+    },
+    [moveDraggedNote, panCameraByScreenDistance, stopAutoPan, viewportRef],
+  );
+  useEffect(() => {
+    autoPanTick.current = autoPanFrame;
+  }, [autoPanFrame]);
+  useEffect(() => stopAutoPan, [stopAutoPan]);
+
+  const handlePointerDown = useCallback(
+    (event: PointerEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      selectNode(node.id);
+      if (isEditing || !canEdit) return;
+
+      event.currentTarget.setPointerCapture(event.pointerId);
+      // Store the grab point as a board-space offset, not just a screen point.
+      const pointerPosition = screenToWorld(event.clientX, event.clientY);
+      dragOrigin.current = {
+        pointerX: event.clientX,
+        pointerY: event.clientY,
+        offsetWorldX: pointerPosition.x - node.position.x,
+        offsetWorldY: pointerPosition.y - node.position.y,
+      };
+    },
+    [canEdit, isEditing, node.id, node.position.x, node.position.y, screenToWorld, selectNode],
+  );
+
+  const handlePointerMove = useCallback((event: PointerEvent<HTMLButtonElement>) => {
+    const origin = dragOrigin.current;
+    if (!origin) return;
+    event.stopPropagation();
+    origin.pointerX = event.clientX;
+    origin.pointerY = event.clientY;
+    // The next screen frame will move the card using the latest pointer spot.
+    if (autoPanFrameId.current === null) {
+      lastAutoPanFrameAt.current = null;
+      autoPanFrameId.current = requestAnimationFrame(autoPanTick.current);
+    }
+  }, []);
+
+  const handlePointerUp = useCallback(
+    (event: PointerEvent<HTMLButtonElement>) => {
+      if (!dragOrigin.current) return;
+      event.stopPropagation();
+      // Apply the last pointer position before releasing the card.
+      moveDraggedNote();
+      const finalNode = useBoardStore.getState().nodes[node.id];
+      if (finalNode) emitPreview({ position: finalNode.position }, true);
+      dragOrigin.current = null;
+      stopAutoPan();
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      flushPendingChanges();
+    },
+    [emitPreview, flushPendingChanges, moveDraggedNote, node.id, stopAutoPan],
+  );
+
+  const handleMoveKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      const step = event.shiftKey ? 1 : 10;
+      const offset = {
+        ArrowLeft: { x: -step, y: 0 },
+        ArrowRight: { x: step, y: 0 },
+        ArrowUp: { x: 0, y: -step },
+        ArrowDown: { x: 0, y: step },
+      }[event.key];
+
+      if (offset && canEdit) {
+        event.preventDefault();
+        selectNode(node.id);
+        moveNode(node.id, {
+          x: node.position.x + offset.x,
+          y: node.position.y + offset.y,
+        });
+      } else if (event.key === "Enter" && canEdit && !isEditing) {
+        event.preventDefault();
+        setEditingNode(node.id);
+      }
+    },
+    [
+      canEdit,
+      isEditing,
+      moveNode,
+      node.id,
+      node.position.x,
+      node.position.y,
+      selectNode,
+      setEditingNode,
+    ],
+  );
+
+  const handleResizePointerDown = useCallback(
+    (event: PointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!canEdit) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      resizeOrigin.current = {
+        pointerId: event.pointerId,
+        pointerX: event.clientX,
+        pointerY: event.clientY,
+        width: node.dimensions.width,
+        height: node.dimensions.height,
+      };
+    },
+    [canEdit, node.dimensions.height, node.dimensions.width],
+  );
+
+  const handleResizePointerMove = useCallback(
+    (event: PointerEvent<HTMLButtonElement>) => {
+      const origin = resizeOrigin.current;
+      if (!origin || origin.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const start = screenToWorld(origin.pointerX, origin.pointerY);
+      const current = screenToWorld(event.clientX, event.clientY);
+      const dimensions = {
+        width: Math.max(MIN_NOTE_DIMENSIONS.width, Math.round(origin.width + current.x - start.x)),
+        height: Math.max(
+          MIN_NOTE_DIMENSIONS.height,
+          Math.round(origin.height + current.y - start.y),
+        ),
+      };
+      resizeNode(node.id, dimensions);
+      emitPreview({ dimensions });
+    },
+    [emitPreview, node.id, resizeNode, screenToWorld],
+  );
+
+  const handleResizePointerEnd = useCallback(
+    (event: PointerEvent<HTMLButtonElement>) => {
+      if (resizeOrigin.current?.pointerId !== event.pointerId) return;
+      event.stopPropagation();
+      resizeOrigin.current = null;
+      const finalNode = useBoardStore.getState().nodes[node.id];
+      if (finalNode) emitPreview({ dimensions: finalNode.dimensions }, true);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      flushPendingChanges();
+    },
+    [emitPreview, flushPendingChanges, node.id],
+  );
+  const renderResizeHandle: TooltipRender = useCallback(
+    (props) => (
+      <button
+        {...props}
+        type="button"
+        aria-label="Resize note"
+        onPointerDown={handleResizePointerDown}
+        onPointerMove={handleResizePointerMove}
+        onPointerUp={handleResizePointerEnd}
+        onPointerCancel={handleResizePointerEnd}
+        className="border-line bg-paper-raised text-muted hover:text-ink z-20 col-start-1 row-start-1 mr-1.5 mb-1.5 grid size-5 cursor-nwse-resize touch-none place-items-center self-end justify-self-end rounded-xs border shadow-sm"
+      >
+        <span aria-hidden="true" className="text-[10px] leading-none">
+          ⠿
+        </span>
+      </button>
+    ),
+    [handleResizePointerDown, handleResizePointerEnd, handleResizePointerMove],
+  );
+
+  const handleDoubleClick = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      if (!canEdit) return;
+      setEditingNode(node.id);
+    },
+    [canEdit, node.id, setEditingNode],
+  );
+
+  const handleContentChange = useCallback(
+    (content: string) => updateNodeContent(node.id, content),
+    [node.id, updateNodeContent],
+  );
+  const handleEditorBlur = useCallback(() => setEditingNode(null), [setEditingNode]);
+  const sanitizedContent = useMemo(() => sanitizeNoteContent(node.content), [node.content]);
+  const isContentEmpty = sanitizedContent.replace(/<[^>]*>/g, "").trim().length === 0;
+  const style = useMemo(
+    () => ({
+      position: "absolute" as const,
+      left: 0,
+      top: 0,
+      width: node.dimensions.width,
+      minHeight: node.dimensions.height,
+      transform: `translate3d(${node.position.x}px, ${node.position.y}px, 0)`,
+      pointerEvents: "auto" as const,
+      // Raise the selected card so its floating color and delete buttons stay clickable.
+      zIndex: isSelected ? 1 : 0,
+    }),
+    [isSelected, node.dimensions.height, node.dimensions.width, node.position.x, node.position.y],
+  );
+
+  return (
+    <article
+      aria-label="Note"
+      data-board-note
+      style={style}
+      className={cn(
+        // The button, content and toolbar share one grid cell. This stacks them
+        // without leaving gaps around the card for pointer events to fall through.
+        "group grid grid-cols-1 grid-rows-1 rounded-sm border transition-shadow select-none",
+        TONE_STYLES[node.tone],
+        isEditing &&
+          "border-line bg-paper-raised ring-ink/5 p-0 shadow-[0_18px_48px_rgb(24_38_43/18%)] ring-1",
+        isSelected ? "ring-clay ring-offset-paper ring-2 ring-offset-1" : "hover:border-mineral",
+      )}
+    >
+      <button
+        type="button"
+        aria-label="Move note"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onDoubleClick={handleDoubleClick}
+        onKeyDown={handleMoveKeyDown}
+        className="z-0 col-start-1 row-start-1 min-h-full w-full cursor-grab rounded-sm border-0 bg-transparent p-0 active:cursor-grabbing"
+      />
+
+      {/* The controls stay above the card but inside its raised stacking layer. */}
+      {canEdit && (
+        <NoteToolbar
+          nodeId={node.id}
+          tone={node.tone}
+          className="z-30 col-start-1 row-start-1 -translate-y-full self-start"
+        />
+      )}
+
+      {isEditing ? (
+        <div className="z-10 col-start-1 row-start-1">
+          <RichTextEditor
+            content={node.content}
+            onChange={handleContentChange}
+            onBlur={handleEditorBlur}
+          />
+        </div>
+      ) : (
+        <div className="text-ink pointer-events-none z-10 col-start-1 row-start-1 p-3.5 text-sm/relaxed whitespace-pre-wrap">
+          {isContentEmpty ? (
+            <span className="text-muted-ink/65">Double-click to write...</span>
+          ) : (
+            <SanitizedNoteContent content={sanitizedContent} />
+          )}
+        </div>
+      )}
+      {canEdit && isSelected && !isEditing && (
+        <Tooltip>
+          <TooltipTrigger render={renderResizeHandle} />
+          <TooltipContent>Drag to resize note</TooltipContent>
+        </Tooltip>
+      )}
+    </article>
+  );
+});
+
+function edgePanVelocity(position: number, start: number, end: number): number {
+  // Start easing the board when the pointer comes within this many screen pixels.
+  const edgeSize = 88;
+  // A gentler top speed avoids the board lurching past the pointer.
+  const maxSpeed = 420;
+  const distanceFromStart = position - start;
+  const distanceFromEnd = end - position;
+  // Ease the board in gently near the edge and reach full speed at the edge.
+  if (distanceFromStart < edgeSize) {
+    const intensity = Math.max(0, Math.min(1, 1 - distanceFromStart / edgeSize));
+    return maxSpeed * intensity * intensity;
+  }
+  if (distanceFromEnd < edgeSize) {
+    const intensity = Math.max(0, Math.min(1, 1 - distanceFromEnd / edgeSize));
+    return -maxSpeed * intensity * intensity;
+  }
+  return 0;
+}
+
+function NoteToolbar({
+  nodeId,
+  tone,
+  className,
+}: {
+  nodeId: string;
+  tone: NodeTone;
+  className: string;
+}) {
+  const isSelected = useBoardStore((state) => state.selectedNodeId === nodeId);
+  const updateNodeTone = useBoardStore((state) => state.updateNodeTone);
+  const requestDeleteNode = useBoardStore((state) => state.requestDeleteNode);
+  const stopPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    // Clicking the color controls should never start dragging the card below them.
+    event.stopPropagation();
+  }, []);
+  const handleDelete = useCallback(() => requestDeleteNode(nodeId), [nodeId, requestDeleteNode]);
+
+  if (!isSelected) return null;
+
+  return (
+    <div
+      onPointerDown={stopPointerDown}
+      className={cn(
+        "border-line bg-paper-raised shadow-ink/15 pointer-events-auto z-30 flex w-fit items-center gap-1.5 rounded-sm border px-2 py-1 shadow-md",
+        className,
+      )}
+    >
+      <ButtonGroup aria-label="Note tone" className="gap-1">
+        {NODE_TONES.map((toneOption) => (
+          <ToneButton
+            key={toneOption}
+            nodeId={nodeId}
+            tone={toneOption}
+            selected={tone === toneOption}
+            onSelect={updateNodeTone}
+          />
+        ))}
+      </ButtonGroup>
+      <span aria-hidden="true" className="bg-line mx-0.5 h-3.5 w-px" />
+      <button
+        type="button"
+        aria-label="Delete note"
+        onClick={handleDelete}
+        className="text-muted-ink hover:bg-clay/15 hover:text-clay cursor-pointer rounded-xs p-0.5 transition-colors"
+      >
+        <Trash className="size-3.5" strokeWidth={1.75} />
+      </button>
+    </div>
+  );
+}
+
+function ToneButton({
+  nodeId,
+  tone,
+  selected,
+  onSelect,
+}: {
+  nodeId: string;
+  tone: NodeTone;
+  selected: boolean;
+  onSelect: (nodeId: string, tone: NodeTone) => void;
+}) {
+  const handleClick = useCallback(() => onSelect(nodeId, tone), [nodeId, onSelect, tone]);
+
+  return (
+    <button
+      type="button"
+      aria-label={`Set note tone to ${tone}`}
+      aria-pressed={selected}
+      onClick={handleClick}
+      className={cn(
+        "size-4 cursor-pointer rounded-xs border transition-transform hover:scale-110",
+        TONE_SWATCH_STYLES[tone],
+        selected && "ring-ink ring-offset-paper-raised ring-1 ring-offset-1",
+      )}
+    />
+  );
+}
+
+function SanitizedNoteContent({ content }: { content: string }) {
+  const parsedContent = useMemo(() => parse(content), [content]);
+  return (
+    <div className="[&_blockquote]:border-line [&_pre]:bg-ink/5 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_em]:italic [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-xs [&_pre]:p-2 [&_s]:line-through [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5">
+      {parsedContent}
+    </div>
+  );
+}

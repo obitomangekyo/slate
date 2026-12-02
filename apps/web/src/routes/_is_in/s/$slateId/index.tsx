@@ -10,8 +10,6 @@ import { SlateDrawer } from "./-components/slate-drawer";
 import { SlateTitleField } from "./-components/slate-title-field";
 
 export const Route = createFileRoute("/_is_in/s/$slateId/")({
-  // Slate data uses the browser's relative `/api` proxy, so this loader must not run on the server.
-  ssr: false,
   loader: async ({ context, params }) => {
     // Signed-in people get their access-specific slate data; guests can only fetch public boards.
     const user = await context.queryClient.query({
@@ -21,7 +19,7 @@ export const Route = createFileRoute("/_is_in/s/$slateId/")({
     const slateQuery = user
       ? slateDetailQueryOptions(params.slateId)
       : publicSlateQueryOptions(params.slateId);
-    return context.queryClient.query({ ...slateQuery, staleTime: "static" });
+    return context.queryClient.query(slateQuery);
   },
   head: ({ loaderData, params }) => ({
     meta: [{ title: `${loaderData?.title ?? params.slateId} · Slate` }],
@@ -32,9 +30,8 @@ export const Route = createFileRoute("/_is_in/s/$slateId/")({
 function RouteComponent() {
   const { slateId } = Route.useParams();
   const { data: user } = useSuspenseQuery(authQueryOptions);
-  const { data: slate } = useSuspenseQuery(
-    user ? slateDetailQueryOptions(slateId) : publicSlateQueryOptions(slateId),
-  );
+  const slateQuery = user ? slateDetailQueryOptions(slateId) : publicSlateQueryOptions(slateId);
+  const { data: slate } = useSuspenseQuery(slateQuery);
   const isOwner = user?.id === slate.ownerId;
   const canEdit =
     isOwner ||
@@ -69,7 +66,14 @@ function RouteComponent() {
       </header>
 
       <main className="size-full">
-        <Board />
+        <Board
+          slateId={slateId}
+          nodes={slate.nodes}
+          edges={slate.edges}
+          canEdit={canEdit}
+          canViewHistory={Boolean(user)}
+          actorId={user?.id ?? null}
+        />
       </main>
 
       <footer className="fixed inset-x-0 bottom-0 z-20">

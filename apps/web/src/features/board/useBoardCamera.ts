@@ -128,6 +128,19 @@ export function useBoardCamera({ dotGridCanvasRef, boardItemsStageRef }: UseBoar
     redrawDotGridAndSyncItemsStage();
   }, [redrawDotGridAndSyncItemsStage]);
 
+  // Converts a screen pixel coordinate (like a mouse click) into board world units.
+  const screenToWorld = useCallback(
+    (screenX: number, screenY: number) => ({
+      x: Math.round(screenX / zoomLevel.current - cameraOffsetX.current),
+      y: Math.round(screenY / zoomLevel.current - cameraOffsetY.current),
+    }),
+    [],
+  );
+
+  // Lets interactive items (like draggable sticky notes) read the current zoom level
+  // on demand without subscribing to React re-renders.
+  const getZoomLevel = useCallback(() => zoomLevel.current, []);
+
   // The moves other files are allowed to use. The raw camera numbers stay
   // private to this file, so nothing else can change them behind its back.
   return {
@@ -136,5 +149,7 @@ export function useBoardCamera({ dotGridCanvasRef, boardItemsStageRef }: UseBoar
     zoomByMultiplierTowardScreenPoint,
     zoomByMultiplierTowardCanvasCenter,
     resetCamera,
+    screenToWorld,
+    getZoomLevel,
   };
 }

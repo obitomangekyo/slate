@@ -52,6 +52,15 @@ export function useBoardPointerAndWheelControls({
 
     // Runs when a finger, pen or mouse button goes down.
     const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      // Buttons and text fields belong to notes, not to the draggable background.
+      if (
+        target instanceof Element &&
+        target.closest('button, input, textarea, select, [contenteditable="true"]')
+      ) {
+        return;
+      }
+
       // With a mouse, only the left and middle buttons should drag the board.
       // Right-click is left alone (it opens the browser's context menu).
       if (

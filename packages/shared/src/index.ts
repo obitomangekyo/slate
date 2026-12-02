@@ -20,6 +20,7 @@ export {
   DEFAULT_NOTE_DIMENSIONS,
   MAX_EDGE_LABEL_LENGTH,
   MAX_NOTE_CONTENT_LENGTH,
+  MAX_NOTE_TEXT_LENGTH,
   MAX_PASSWORD_LENGTH,
   MAX_SLATE_TITLE_LENGTH,
   MAX_USER_NAME_LENGTH,
@@ -36,6 +37,10 @@ export {
 } from "#/error";
 // Export the canvas data shapes used when reading and writing board contents.
 export {
+  type BoardActivity,
+  BoardActivitySchema,
+  type BoardUndoResult,
+  BoardUndoResultSchema,
   type CanvasEdge,
   CanvasEdgeSchema,
   type CanvasNode,
