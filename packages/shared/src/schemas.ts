@@ -113,11 +113,46 @@ export const SlateDetailSchema = SlateMetaSchema.extend({
 
 export type SlateDetail = z.infer<typeof SlateDetailSchema>;
 
+// Activity rows describe saved changes in words suitable for the board history panel.
+export const BoardActivitySchema = z.object({
+  id: z.string(),
+  actorId: z.string(),
+  actorName: z.string(),
+  action: z.enum([
+    "note.created",
+    "note.edited",
+    "note.moved",
+    "note.tone_changed",
+    "note.resized",
+    "note.deleted",
+    "note.restored",
+  ]),
+  nodeId: z.string(),
+  summary: z.string(),
+  before: z.unknown().nullable(),
+  after: z.unknown().nullable(),
+  nodeVersion: z.number().nullable(),
+  undoneAt: z.iso.datetime().nullable(),
+  historyAction: z.enum(["undo", "redo"]).nullable().optional(),
+  targetActivityId: z.string().nullable().optional(),
+  redoAvailable: z.boolean().optional(),
+  createdAt: z.iso.datetime(),
+});
+export type BoardActivity = z.infer<typeof BoardActivitySchema>;
+
+// Socket acknowledgements return the exact board effect so the initiating view can update at once.
+export const BoardUndoResultSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("node"), node: CanvasNodeSchema, message: z.string() }),
+  z.object({ kind: z.literal("deleted"), nodeId: z.string(), message: z.string() }),
+]);
+export type BoardUndoResult = z.infer<typeof BoardUndoResultSchema>;
+
 export const SlateSummarySchema = SlateMetaSchema.extend({
   createdAt: z.iso.datetime(),
   nodeCount: z.number().int().nonnegative(),
   previewNodes: z.array(
     z.object({
+      id: z.string(),
       content: z.string(),
       position: PointSchema,
       dimensions: DimensionsSchema,

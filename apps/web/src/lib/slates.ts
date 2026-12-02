@@ -1,6 +1,7 @@
 import type {
   ApiErrorResponse,
   ApiSuccessResponse,
+  AuthUser,
   CreateSlateInput,
   InviteSlateCollaboratorResult,
   InviteSlateCollaboratorsInput,
@@ -15,9 +16,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { AxiosError } from "axios";
+import { type AxiosError, isAxiosError } from "axios";
 import { toastManager } from "#/components/ui/toast";
 import { api } from "#/lib/api";
+import { authQueryOptions } from "#/lib/auth";
+import { applyPendingBoardChanges, cacheSlate, loadCachedSlate } from "#/lib/board-cache";
 
 // Each query unwraps the shared API envelope and returns only the slate data its UI needs.
 export const slatesQueryOptions = queryOptions({
@@ -63,11 +66,32 @@ export function slatePagesQueryOptions(options: SlateListOptions = {}) {
 export function slateDetailQueryOptions(slateId: string) {
   return queryOptions({
     queryKey: ["slates", slateId] as const,
-    queryFn: async () => {
-      const { data } = await api.get<ApiSuccessResponse<{ slate: SlateDetail }>>(
-        `/slates/${slateId}`,
-      );
-      return data.data.slate;
+    queryFn: async ({ client }) => {
+      try {
+        const { data } = await api.get<ApiSuccessResponse<{ slate: SlateDetail }>>(
+          `/slates/${slateId}`,
+        );
+        const user = client.getQueryData<AuthUser | null>(authQueryOptions.queryKey);
+        const slate = await applyPendingBoardChanges(data.data.slate, user?.id ?? null);
+        await safelyCacheSlate(slate);
+        return slate;
+      } catch (error) {
+        if (isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0)) {
+          throw error;
+        }
+        const cached = await loadCachedSlate(slateId).catch(() => undefined);
+        const user = client.getQueryData<AuthUser | null>(authQueryOptions.queryKey);
+        const canUseCached =
+          cached?.isPublic ||
+          Boolean(
+            user &&
+              cached &&
+              (cached.ownerId === user.id ||
+                cached.collaborators.some((person) => person.userId === user.id)),
+          );
+        if (cached && canUseCached) return applyPendingBoardChanges(cached, user?.id ?? null);
+        throw error;
+      }
     },
   });
 }
@@ -78,12 +102,30 @@ export function publicSlateQueryOptions(slateId: string) {
     // Public and authenticated board reads share a cache slot so the route has one board shape.
     queryKey: ["slates", slateId] as const,
     queryFn: async () => {
-      const { data } = await api.get<ApiSuccessResponse<{ slate: SlateDetail }>>(
-        `/slates/public/${slateId}`,
-      );
-      return data.data.slate;
+      try {
+        const { data } = await api.get<ApiSuccessResponse<{ slate: SlateDetail }>>(
+          `/slates/public/${slateId}`,
+        );
+        await safelyCacheSlate(data.data.slate);
+        return data.data.slate;
+      } catch (error) {
+        if (isAxiosError(error) && [401, 403, 404].includes(error.response?.status ?? 0)) {
+          throw error;
+        }
+        const cached = await loadCachedSlate(slateId).catch(() => undefined);
+        if (cached?.isPublic) return cached;
+        throw error;
+      }
     },
   });
+}
+
+async function safelyCacheSlate(slate: SlateDetail) {
+  try {
+    await cacheSlate(slate);
+  } catch {
+    // Storage can be disabled by the browser; the server-backed board still works without it.
+  }
 }
 
 export function useSlatesQuery() {

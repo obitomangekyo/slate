@@ -6,8 +6,6 @@ import { useMeasure, useMedia } from "react-use";
 import SlateAppIcon from "#/assets/svgs/slate-app-icon.svg?react";
 
 export const Route = createFileRoute("/_is_out")({
-  // Auth bootstrap needs the browser's path-scoped refresh cookie before it can redirect.
-  ssr: false,
   component: RouteComponent,
 });
 

@@ -1,13 +1,17 @@
+import { createServer } from "node:http";
 import { app } from "#/app";
 import { env } from "#/env";
 import { connectDatabase, disconnectDatabase } from "#/lib/database";
+import { attachBoardRealtime } from "#/services/boardRealtime";
 import { logger } from "#/utils/logger";
 
 async function startServer() {
   // Wait for MongoDB before accepting requests so the API never starts half-ready.
   await connectDatabase();
 
-  const server = app.listen(env.PORT, "0.0.0.0", () => {
+  const server = createServer(app);
+  const realtime = attachBoardRealtime(server);
+  server.listen(env.PORT, "0.0.0.0", () => {
     logger.info({ port: env.PORT }, "API listening");
   });
   let shuttingDown = false;
@@ -18,13 +22,11 @@ async function startServer() {
     shuttingDown = true;
     logger.info({ signal }, "Shutting down API");
 
-    server.close((error) => {
-      // Close the database only after the HTTP server stops taking requests.
-      if (error) logger.error({ err: error }, "HTTP server shutdown failed");
+    realtime.close(() => {
+      // Close the database only after HTTP and live board connections have stopped.
       disconnectDatabase()
         .then(() => {
           logger.info("MongoDB disconnected; API shutdown complete");
-          if (error) process.exitCode = 1;
         })
         .catch((disconnectError: unknown) => {
           logger.error({ err: disconnectError }, "MongoDB shutdown failed");

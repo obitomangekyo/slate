@@ -59,6 +59,15 @@ body {
   position: relative;
 }
 
+.note-rich-text-editor p.is-editor-empty:first-child::before {
+  color: var(--color-muted);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  opacity: 0.68;
+  pointer-events: none;
+}
+
 .auth-stage {
   background:
     radial-gradient(ellipse at 20% 20%, rgb(210 210 122 / 34%), transparent 35%),

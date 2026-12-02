@@ -2,7 +2,7 @@
 
 ## Workspace and commands
 
-- Package manager/runtime: pnpm 12.21.0 and Node.js 26.13.1. pnpm is pinned in `package.json`; use pnpm workspace filters rather than invoking package managers inside apps.
+- Package manager/runtime: pnpm 12.23.0 and Node.js 26.13.1. pnpm is pinned in `package.json`; use pnpm workspace filters rather than invoking package managers inside apps.
 - Install dependencies with `pnpm install`.
 - Copy `.env.example` to `.env` for local development. The API and web dev processes both load the repository-root `.env`; keep private API secrets out of `VITE_*` variables.
 - Start both apps: `pnpm dev` (web at `http://localhost:3000`, API at `http://localhost:3001`).
