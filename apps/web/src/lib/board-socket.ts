@@ -1,6 +1,5 @@
 import type { BoardUndoResult, Dimensions, Point } from "@slate/shared";
 import { io, type Socket } from "socket.io-client";
-import { env } from "#/env";
 
 export interface BoardChangedMessage {
   slateId: string;
@@ -41,7 +40,7 @@ export type BoardHistoryAcknowledgement =
   | { ok: false; message: string };
 
 // One reconnecting socket is shared by the board, history panel, and offline-save queue.
-export const boardSocket: Socket<BoardServerEvents, BoardClientEvents> = io(env.VITE_API_URL, {
+export const boardSocket: Socket<BoardServerEvents, BoardClientEvents> = io({
   path: "/socket.io",
   autoConnect: false,
   withCredentials: true,

@@ -60,22 +60,33 @@ export function HomeStarredSection() {
   }, [carouselApi, fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   return (
-    <section aria-labelledby="starred-heading">
-      <h1 id="starred-heading" className="mb-3 text-lg font-semibold tracking-tight">
-        Starred
-      </h1>
+    <section
+      aria-labelledby="starred-heading"
+      className="border-line/80 bg-paper-raised/80 rounded-2xl border p-4 shadow-sm sm:p-5"
+    >
+      <div className="mb-3">
+        <p className="text-mineral mb-1 text-[0.65rem] font-semibold tracking-[0.18em] uppercase">
+          Close at hand
+        </p>
+        <h2 id="starred-heading" className="text-xl font-semibold tracking-tight">
+          Starred slates
+        </h2>
+      </div>
 
       {query.data ? (
         slates.length ? (
           <Carousel setApi={setApi} opts={carouselOptions} aria-label="Starred slates">
-            <div className="mb-3 flex justify-end gap-2">
+            <div className="mb-3 flex min-h-8 justify-end gap-2">
               {slates.length > 1 && (
                 <>
                   <CarouselPrevious
-                    className="static size-8"
+                    className="static size-8 translate-y-0 rounded-full"
                     aria-label="Previous starred slates"
                   />
-                  <CarouselNext className="static size-8" aria-label="Next starred slates" />
+                  <CarouselNext
+                    className="static size-8 translate-y-0 rounded-full"
+                    aria-label="Next starred slates"
+                  />
                 </>
               )}
             </div>
@@ -83,7 +94,7 @@ export function HomeStarredSection() {
               {slates.map((slate) => (
                 <CarouselItem
                   key={slate.id}
-                  className="basis-2/3 pl-3 sm:basis-2/5 lg:basis-28/100 2xl:basis-22/100"
+                  className="basis-2/3 p-0.5 pl-3 sm:basis-2/5 lg:basis-28/100 2xl:basis-22/100"
                 >
                   <StarredSlateCard slate={slate} />
                 </CarouselItem>

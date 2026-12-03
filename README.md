@@ -11,7 +11,7 @@ Slate brings spatial thinking to retrospectives and story mapping. The workspace
 
 ## Built with
 
-- **Web:** TanStack Start, React 19, TanStack Router/Query, TypeScript, Vite, Tailwind CSS 4, Base UI
+- **Web:** TanStack Start SPA, React 19, TanStack Router/Query, TypeScript, Vite, Tailwind CSS 4, Base UI
 - **API:** Express 5, Mongoose/MongoDB, jose, Zod, Pino, Nodemailer
 - **Workspace:** pnpm workspaces, shared contracts, Oxlint, Biome, Lefthook
 - **Operations:** GitHub Actions CI, Fly.io deployment, Sentry/GlitchTip browser reporting
@@ -27,7 +27,7 @@ Slate brings spatial thinking to retrospectives and story mapping. The workspace
 - **Natural board navigation:** drag/pan, trackpad scrolling, pinch gestures, wheel zoom, keyboard zoom, and camera reset
 - **Sharp rendering:** canvas resolution tracking and redraw coordination across desktop and high-density displays
 - **Shared data contracts:** Zod schemas for authentication, users, canvas nodes, edges, points, dimensions, and slate metadata
-- **Protected rendering:** server and browser auth state share a TanStack Query cache
+- **Protected routes:** browser auth checks use the API's HTTP-only session cookies; API authorization remains server-enforced
 - **Production readiness:** health checks, structured request logging, centralized JSON errors, CI, and separate web/API deployment
 
 ## Monorepo
@@ -46,14 +46,16 @@ slate/
 
 | Package         | Responsibility                                                                         |
 | --------------- | -------------------------------------------------------------------------------------- |
-| `@slate/web`    | Routes, authentication UI, board interactions, SSR, and public assets                  |
+| `@slate/web`    | SPA routes, authentication UI, board interactions, and prerendered static assets       |
 | `@slate/api`    | Authentication, sessions, account verification, MongoDB models, middleware, and health |
 | `@slate/shared` | Stable cross-app data contracts and canvas constants                                   |
+
+On Fly.io, the web image uses Nginx on Debian Trixie to serve the SPA shell and static assets. Client routes fall back to `index.html`; `GET /health` is an unauthenticated Nginx check. Nginx proxies `/api/` and `/socket.io/` to the API origin configured by `VITE_API_URL`, keeping browser API calls, OAuth callbacks, and auth cookies on the web origin. Local Vite development proxies the same paths to that API origin.
 
 ## Requirements
 
 - Node.js 26.13.1
-- pnpm 12.23.0
+- pnpm 12.25.1
 - MongoDB, local or hosted
 - Gmail or another configured Nodemailer account for verification email
 - Google OAuth credentials for Google sign-in
@@ -68,13 +70,14 @@ The versions above are pinned in `package.json` and `.node-version`.
    pnpm install
    ```
 
-2. Copy the environment template:
+2. Copy each app's environment template:
 
    ```bash
-   cp .env.example .env
+   cp apps/web/.env.example apps/web/.env
+   cp apps/api/.env.example apps/api/.env
    ```
 
-3. Set the required values in `.env`, including MongoDB and signing secrets.
+3. Set the web's `VITE_*` values in `apps/web/.env`, and set MongoDB, signing secrets, and other API settings in `apps/api/.env`.
 
    Use separate random secrets of at least 32 characters for access, refresh, and email-verification signing. Keep private credentials out of `VITE_*` variables.
 
@@ -93,7 +96,7 @@ pnpm --filter @slate/web dev
 pnpm --filter @slate/api dev
 ```
 
-See [`.env.example`](.env.example) for every local and deployment setting.
+See the app-specific environment templates in [`apps/web/`](apps/web/.env.example) and [`apps/api/`](apps/api/.env.example) for local and deployment settings.
 
 ## Verification
 
@@ -123,10 +126,12 @@ Lefthook also runs commit-message checks, staged-file formatting/linting, and pr
 
 - Browser variables begin with `VITE_*` and are intentionally public.
 - API secrets belong in `.env` locally or GitHub Environment secrets during deployment.
-- `VITE_API_URL`, `WEB_APP_URL`, `CORS_ORIGINS`, and `GOOGLE_REDIRECT_URI` must agree with the deployed origins.
+- The API deployment reads the `NODE_ENV` secret from each GitHub Environment (`development`, `staging`, or `production`); it is not baked into the Docker image.
+- Manual API deploys must pass the selected tier with `flyctl deploy --env "NODE_ENV=..."`; Fly does not infer a deployment tier from the app name or read the local `.env`.
+- `VITE_API_URL` must be the API origin; Nginx uses it as the proxy upstream. `WEB_APP_URL` and `GOOGLE_REDIRECT_URI` must use the web origin, with the OAuth callback at `/api/auth/google/callback`.
 - GitHub Actions deploys tested revisions from `dev` and `staging` to separate Fly.io web and API apps.
 - Production deployment is manually triggered from Actions and promotes the latest successful staging commit after CI passes and the commit is merged into `main`.
-- The complete GitHub Variables and Secrets setup is documented in [`.env.example`](.env.example).
+- The complete GitHub Variables and Secrets setup is documented in the app-specific environment templates: [`apps/web/.env.example`](apps/web/.env.example) and [`apps/api/.env.example`](apps/api/.env.example).
 
 ### Production deployment
 
@@ -137,9 +142,9 @@ succeeded for that exact staging commit, and the staged commit is included in `m
 then imports the production API settings into Fly and deploys the API followed by the web
 app from that same commit.
 
-Configure the `production` GitHub Environment with its own `FLY_WEB_APP`, `FLY_API_APP`,
+Configure the `production` GitHub Environment with the `NODE_ENV` secret set to `production` and its own `FLY_WEB_APP`, `FLY_API_APP`,
 `VITE_API_URL`, `WEB_APP_URL`, and `GOOGLE_REDIRECT_URI` variables, plus the Fly deploy
-tokens and API runtime secrets listed in [`.env.example`](.env.example). Optional Sentry
+tokens and API runtime secrets listed in [`apps/api/.env.example`](apps/api/.env.example). Optional Sentry
 variables can be omitted. Add required reviewers to the GitHub Environment if production
 deployments should require approval after the staging checks pass.
 
@@ -164,7 +169,7 @@ Keep this document in step with the project:
 - update it in the same commit as public features, scripts, environment variables, architecture, or deployment changes;
 - use the README status section to distinguish implemented behavior from future work;
 - prefer links to source files and configuration instead of duplicating values that may drift;
-- review it in pull requests when `package.json`, `.env.example`, CI, deployment, routes, or auth behavior changes.
+- review it in pull requests when `package.json`, app environment templates, CI, deployment, routes, or auth behavior changes.
 
 The CI badge reflects the `main`, `dev`, and `staging` workflows. Avoid adding a bot that rewrites README content automatically: it would create commit loops and can conflict with signed or reviewed workflow policies.
 
@@ -172,7 +177,7 @@ The CI badge reflects the `main`, `dev`, and `staging` workflows. Avoid adding a
 
 1. Create a conventional commit branch.
 2. Run `pnpm lint`, `pnpm typecheck`, and `pnpm build`.
-3. Update `.env.example`, shared contracts, or the README when your change affects public setup or behavior.
+3. Update the relevant app environment template, shared contracts, or the README when your change affects public setup or behavior.
 4. Open a pull request targeting `main`, `dev`, or `staging`.
 
 Commit messages are checked with Commitlint and should follow conventional-commit format, such as `feat(web): add board templates`.

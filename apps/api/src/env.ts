@@ -4,8 +4,8 @@ import { z } from "zod";
 export const env = createEnv({
   server: {
     // These defaults help local development; production still needs real secret values.
-    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-    PORT: z.coerce.number().int().positive().min(1).max(65_535).default(3001),
+    NODE_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
+    PORT: z.coerce.number().int().positive().min(1_024).max(65_535).default(3_001),
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
