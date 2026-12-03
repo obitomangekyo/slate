@@ -1,52 +1,44 @@
 import { cwd } from "node:process";
+import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import viteReact from "@vitejs/plugin-react";
-import { nitro } from "nitro/vite";
+import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 import svgr from "vite-plugin-svgr";
 
-const config = defineConfig(({ mode }) => {
-  // Keep the workspace-root .env authoritative and use its API origin for both proxies.
-  const environment = loadEnv(mode, cwd(), "VITE_");
-  // Use a local default so a new checkout can proxy to the local API immediately.
-  const apiServerUrl = environment.VITE_API_URL || "http://localhost:3001";
+export default defineConfig(({ mode }) => {
+  const { VITE_API_URL } = loadEnv(mode, cwd(), "VITE_");
+  if (!VITE_API_URL) {
+    throw new Error("VITE_API_URL is required to proxy API and Socket.IO requests.");
+  }
+  const apiOrigin = new URL(VITE_API_URL).origin;
 
   return {
     resolve: { tsconfigPaths: true },
     server: {
       proxy: {
-        // Forward browser API calls during development to the separate API process.
-        "/api": {
-          target: apiServerUrl,
-          changeOrigin: true,
-        },
-        // Proxy Socket.IO's upgrade request to the same API as board HTTP calls.
-        "/socket.io": {
-          target: apiServerUrl,
-          changeOrigin: true,
-          ws: true,
-        },
+        "/api": { target: apiOrigin, changeOrigin: true },
+        "/socket.io": { target: apiOrigin, changeOrigin: true, ws: true },
       },
     },
     plugins: [
       devtools(),
-      nitro({
-        serverDir: "./server",
-        routeRules: { "/api/**": { proxy: `${apiServerUrl}/api/**` } },
-        rollupConfig: { external: [/^@sentry\//] },
-      }),
       tailwindcss(),
       tanstackStart({
         spa: {
           enabled: true,
+          prerender: {
+            enabled: true,
+            outputPath: "/index.html",
+          },
         },
       }),
       viteReact(),
       svgr(),
+      babel({
+        presets: [reactCompilerPreset()],
+      }),
     ],
   };
 });
-
-export default config;

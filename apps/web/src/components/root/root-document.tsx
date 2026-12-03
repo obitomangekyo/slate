@@ -27,7 +27,7 @@ const devtoolsPlugins = [
 ];
 
 export function RootDocument({ children }: { children: ReactNode }) {
-  // Render the HTML shell so Start can add head tags and hydration scripts.
+  // Render the static SPA shell with its head tags and client entry scripts.
   return (
     <html lang="en">
       <head>

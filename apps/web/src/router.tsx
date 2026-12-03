@@ -1,24 +1,21 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRouter as createTanStackRouter } from "@tanstack/react-router";
-import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 import * as TanstackQuery from "#/integrations/tanstack-query";
 import { routeTree } from "#/routeTree.gen";
 
 export function getRouter() {
-  // Build a new router and query cache for each server request.
   const rqContext = TanstackQuery.getContext();
 
-  const router = createTanStackRouter({
+  return createTanStackRouter({
     routeTree,
     context: { ...rqContext },
     scrollRestoration: true,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
+    // Each router must own its QueryClient, including build-time prerender instances.
+    // biome-ignore lint/correctness/noComponentHookFactories: The wrapper closes over this router's client.
+    Wrap: ({ children }) => (
+      <QueryClientProvider client={rqContext.queryClient}>{children}</QueryClientProvider>
+    ),
   });
-
-  setupRouterSsrQueryIntegration({
-    router,
-    queryClient: rqContext.queryClient,
-  });
-
-  return router;
 }

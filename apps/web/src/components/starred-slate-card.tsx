@@ -16,7 +16,7 @@ export function StarredSlateCard({ slate }: { slate: SlateSummary }) {
   );
 
   return (
-    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-28 flex-col justify-center rounded-sm border p-3 transition-colors">
+    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-28 flex-col justify-center rounded-xl border p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <Link
         to="/s/$slateId"
         params={slateRouteParams}

@@ -1,4 +1,4 @@
-FROM node:26.13.1-trixie
+FROM node:26.13.1-trixie AS build
 
 WORKDIR /app
 
@@ -21,12 +21,18 @@ ARG VITE_SENTRY_SECURITY_ENDPOINT
 ENV VITE_API_URL=${VITE_API_URL}
 
 RUN pnpm --filter @slate/shared build \
-  && pnpm --filter @slate/web build
+  && pnpm --filter @slate/web build \
+  && node --input-type=module -e ' \
+    import { readFileSync, writeFileSync } from "node:fs"; \
+    const apiUrl = new URL(process.env.VITE_API_URL); \
+    if (!["http:", "https:"].includes(apiUrl.protocol)) throw new Error("VITE_API_URL must use HTTP or HTTPS"); \
+    const template = readFileSync("apps/web/nginx.conf", "utf8"); \
+    writeFileSync("/app/nginx.conf", template.replaceAll("__API_ORIGIN__", apiUrl.origin)); \
+  '
 
-ENV NODE_ENV=production
-ENV NITRO_HOST=0.0.0.0
-ENV NITRO_PORT=8080
+FROM nginx:trixie
 
-EXPOSE 8080
+COPY --from=build /app/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/apps/web/dist/client/ /usr/share/nginx/html/
 
-CMD ["node", "apps/web/.output/server/index.mjs"]
+EXPOSE 80

@@ -5,25 +5,22 @@ app = "useslate-dev"
 
 
 [http_service]
-# The web container listens on this port inside Fly.
-  internal_port = 8080
+  internal_port = 80
   force_https = true
-  # Stop idle machines to reduce cost, then start them again when traffic returns.
-  auto_stop_machines = "stop"
-  auto_start_machines = true
-  min_machines_running = 0
+  auto_stop_machines = "off"
+  min_machines_running = 2
   processes = ["app"]
 
 [[http_service.checks]]
-  # Check the Nitro server directly instead of the protected page, which redirects signed-out users.
-  grace_period = "10s"
+  # Nginx serves this check independently of client-side route authentication.
+  grace_period = "5s"
   interval = "30s"
   method = "GET"
   timeout = "5s"
   path = "/health"
 
 [[vm]]
-  # Keep the web service on a single small shared machine for now.
+  # Nginx serves the prebuilt SPA from two always-on machines.
   cpu_kind = "shared"
   cpus = 1
   memory = "1gb"

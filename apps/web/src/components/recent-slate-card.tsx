@@ -61,7 +61,7 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
     <figure
       ref={previewRef}
       aria-label={`Canvas preview with ${slate.previewNodes.length} visible notes`}
-      className="bg-paper border-line relative h-32 overflow-hidden rounded-t-[inherit] border-b"
+      className="bg-paper border-line relative h-36 overflow-hidden rounded-t-[inherit] border-b"
     >
       {slate.previewNodes.length ? (
         <div aria-hidden="true" className="absolute inset-0">
@@ -201,7 +201,7 @@ export function RecentSlateCard({
   );
 
   return (
-    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-56 flex-col rounded-sm border transition-colors">
+    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-60 flex-col rounded-xl border shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
       <Link
         to="/s/$slateId"
         params={slateRouteParams}
@@ -237,7 +237,7 @@ export function RecentSlateCard({
         aria-pressed={slate.starred}
         disabled={starMutation.isPending}
         onClick={toggleStar}
-        className="bg-paper-raised/90 absolute top-2 right-2"
+        className="bg-paper-raised/95 absolute top-2 right-2 rounded-full shadow-sm"
       >
         <Star className={slate.starred ? "fill-citron text-citron" : ""} />
       </Button>
@@ -250,9 +250,9 @@ export function RecentSlateCardSkeleton() {
   return (
     <article
       aria-hidden="true"
-      className="border-line bg-paper-raised flex min-h-56 flex-col rounded-sm border"
+      className="border-line bg-paper-raised flex min-h-60 flex-col rounded-xl border"
     >
-      <div className="bg-paper border-line relative h-32 overflow-hidden rounded-t-[inherit] border-b">
+      <div className="bg-paper border-line relative h-36 overflow-hidden rounded-t-[inherit] border-b">
         <Skeleton className="absolute top-5 left-[12%] h-7 w-20 -rotate-2 rounded-xs" />
         <Skeleton className="absolute top-10 left-[48%] h-8 w-24 rotate-1 rounded-xs" />
         <Skeleton className="absolute top-2 right-2 size-7 rounded-full" />

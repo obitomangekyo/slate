@@ -3,18 +3,11 @@ app = "useslate-api-dev"
 [build]
   dockerfile = "Dockerfile"
 
-
-[env]
-# This port must match the API container's PORT value.
-  PORT = "8080"
-
 [http_service]
-  internal_port = 8080
+  internal_port = 3001
   force_https = true
-  # Stop idle machines to reduce cost, then start them again when traffic returns.
-  auto_stop_machines = "stop"
-  auto_start_machines = true
-  min_machines_running = 0
+  auto_stop_machines = "off"
+  min_machines_running = 2
   processes = ["app"]
 
 [[http_service.checks]]
@@ -27,7 +20,7 @@ app = "useslate-api-dev"
   path = "/health"
 
 [[vm]]
-  # Use one small shared CPU and 1 GB for this low-traffic API service.
+  # Two always-on API machines provide additional capacity and availability.
   cpu_kind = "shared"
-  cpus = 1
-  memory = "1gb"
+  cpus = 2
+  memory = "2gb"

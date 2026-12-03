@@ -1,9 +1,7 @@
 import { type AxiosError, create, type InternalAxiosRequestConfig } from "axios";
 
 export const api = create({
-  // This is a relative URL: the browser calls the web app's own `/api` path,
-  // and the web server forwards that request to the separate API server. This
-  // avoids hard-coding a server address into every browser request. Cookies carry the session.
+  // Keep API calls same-origin so the web host owns auth cookies.
   baseURL: "/api",
   withCredentials: true,
   headers: {

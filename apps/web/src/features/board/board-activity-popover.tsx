@@ -2,7 +2,7 @@ import type { ApiSuccessResponse, BoardActivity } from "@slate/shared";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { Clock, RefreshDouble } from "iconoir-react";
-import { type UIEvent, useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
   Popover,
@@ -12,10 +12,12 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "#/components/ui/popover";
+import { ScrollArea, type ScrollBarOrientation } from "#/components/ui/scroll-area";
 import { Skeleton } from "#/components/ui/skeleton";
 import { api } from "#/lib/api";
 
 const ACTIVITY_PAGE_SIZE = 25;
+const ACTIVITY_SCROLLBARS: ScrollBarOrientation[] = ["vertical"];
 
 // Activity has its own query and scroll container so the board dock stays focused on board tools.
 export function BoardActivityPopover({ slateId }: { slateId: string }) {
@@ -50,10 +52,15 @@ export function BoardActivityPopover({ slateId }: { slateId: string }) {
       fetchNextPage();
     }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
-  const handleScroll = useCallback(
-    (event: UIEvent<HTMLOListElement>) => {
-      const list = event.currentTarget;
-      if (list.scrollHeight - list.scrollTop - list.clientHeight < 72) loadMore();
+  const setActivityViewport = useCallback(
+    (viewport: HTMLDivElement | null) => {
+      if (!viewport) return;
+      const handleScroll = () => {
+        if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 72) loadMore();
+      };
+
+      viewport.addEventListener("scroll", handleScroll);
+      return () => viewport.removeEventListener("scroll", handleScroll);
     },
     [loadMore],
   );
@@ -72,47 +79,53 @@ export function BoardActivityPopover({ slateId }: { slateId: string }) {
             Recent changes from everyone on this board
           </PopoverDescription>
         </PopoverHeader>
-        <ol
-          aria-label="Recent board changes"
-          onScroll={handleScroll}
-          className="divide-line max-h-[min(60vh,28rem)] min-h-28 divide-y overflow-y-auto overscroll-contain"
+        <ScrollArea
+          viewportRef={setActivityViewport}
+          className="h-[min(60vh,28rem)] min-h-28"
+          scrollbars={ACTIVITY_SCROLLBARS}
         >
-          {activityQuery.isPending && <ActivitySkeleton />}
-          {activityQuery.isError && (
-            <li className="px-4 py-7 text-center">
-              <p className="text-sm font-medium">Couldn’t load board activity</p>
-              <p className="text-muted mt-1 text-xs">Try again when the connection is available.</p>
-              <Button className="mt-3" size="sm" variant="outline" onClick={handleRetry}>
-                <RefreshDouble /> Try again
-              </Button>
-            </li>
-          )}
-          {activityQuery.isSuccess && activities.length === 0 && (
-            <li className="grid justify-items-center px-6 py-9 text-center">
-              <span className="bg-mineral/10 text-mineral-dark mb-3 grid size-10 place-items-center rounded-full">
-                <Clock className="size-5" />
-              </span>
-              <p className="text-sm font-medium">A fresh start</p>
-              <p className="text-muted mt-1 max-w-52 text-xs leading-relaxed">
-                Saved changes will appear here as you and your collaborators work.
-              </p>
-            </li>
-          )}
-          {activities.map((activity) => (
-            <ActivityItem key={activity.id} activity={activity} />
-          ))}
-          {activityQuery.isFetchingNextPage && <ActivitySkeleton rows={2} />}
-          {activityQuery.hasNextPage && !activityQuery.isFetchingNextPage && (
-            <li className="p-2 text-center">
-              <Button size="sm" variant="ghost" onClick={loadMore}>
-                Load more activity
-              </Button>
-            </li>
-          )}
-          {activityQuery.isSuccess && !activityQuery.hasNextPage && activities.length > 0 && (
-            <li className="text-muted px-4 py-3 text-center text-[11px]">You’re all caught up</li>
-          )}
-        </ol>
+          <ol aria-label="Recent board changes" className="divide-line divide-y">
+            {activityQuery.isPending && <ActivitySkeleton />}
+            {activityQuery.isError && (
+              <li className="px-4 py-7 text-center">
+                <p className="text-sm font-medium">Couldn&apos;t load board activity</p>
+                <p className="text-muted mt-1 text-xs">
+                  Try again when the connection is available.
+                </p>
+                <Button className="mt-3" size="sm" variant="outline" onClick={handleRetry}>
+                  <RefreshDouble /> Try again
+                </Button>
+              </li>
+            )}
+            {activityQuery.isSuccess && activities.length === 0 && (
+              <li className="grid justify-items-center px-6 py-9 text-center">
+                <span className="bg-mineral/10 text-mineral-dark mb-3 grid size-10 place-items-center rounded-full">
+                  <Clock className="size-5" />
+                </span>
+                <p className="text-sm font-medium">A fresh start</p>
+                <p className="text-muted mt-1 max-w-52 text-xs leading-relaxed">
+                  Saved changes will appear here as you and your collaborators work.
+                </p>
+              </li>
+            )}
+            {activities.map((activity) => (
+              <ActivityItem key={activity.id} activity={activity} />
+            ))}
+            {activityQuery.isFetchingNextPage && <ActivitySkeleton rows={2} />}
+            {activityQuery.hasNextPage && !activityQuery.isFetchingNextPage && (
+              <li className="p-2 text-center">
+                <Button size="sm" variant="ghost" onClick={loadMore}>
+                  Load more activity
+                </Button>
+              </li>
+            )}
+            {activityQuery.isSuccess && !activityQuery.hasNextPage && activities.length > 0 && (
+              <li className="text-muted px-4 py-3 text-center text-[11px]">
+                You&apos;re all caught up
+              </li>
+            )}
+          </ol>
+        </ScrollArea>
       </PopoverContent>
     </Popover>
   );

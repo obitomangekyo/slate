@@ -13,6 +13,8 @@ concurrency:
 
 env:
   LEFTHOOK: 0
+  # Vite needs a proxy target at build time; CI does not contact the API.
+  VITE_API_URL: ${{ secrets.VITE_API_URL || 'http://localhost:3001' }}
 
 jobs:
   verify:

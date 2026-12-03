@@ -1,5 +1,6 @@
 import { Outlet } from "@tanstack/react-router";
 import { useEffect } from "react";
+import SlateAppIcon from "#/assets/svgs/slate-app-icon.svg?react";
 import { Toaster } from "#/components/ui/toast";
 import { TooltipProvider } from "#/components/ui/tooltip";
 import { reportError } from "#/lib/error-reporting";
@@ -41,31 +42,26 @@ export function RootLayout() {
 
 function RootCrashFallback() {
   return (
-    <main className="bg-paper text-ink relative grid min-h-screen place-items-center overflow-hidden px-5 py-12 text-center">
+    <main className="bg-paper text-ink relative grid min-h-screen place-items-center overflow-hidden px-5 py-12">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(#b6ad99_0.7px,transparent_0.7px)] bg-size-[20px_20px] opacity-40"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(#b6ad99_0.7px,transparent_0.7px)] bg-size-[20px_20px] opacity-35"
       />
-      <section className="border-line bg-paper-raised relative w-full max-w-lg rounded-sm border p-8 shadow-[0_18px_55px_-35px_rgba(24,38,43,0.35)] sm:p-10">
-        <div
-          aria-hidden="true"
-          className="bg-mineral mx-auto mb-6 grid size-12 place-items-center rounded-sm"
-        >
-          <span className="bg-citron size-3 rotate-45 rounded-[1px]" />
-        </div>
+      <section className="border-line bg-paper-raised relative w-full max-w-2xl overflow-hidden rounded-3xl border p-7 shadow-[0_30px_90px_-50px_rgba(24,38,43,0.45)] sm:p-10">
+        <SlateAppIcon aria-hidden="true" className="mb-7 size-14" />
         <p className="text-mineral text-xs font-semibold tracking-[0.16em] uppercase">
           A momentary pause
         </p>
-        <h1 className="mt-3 text-2xl font-semibold tracking-tight">Something went quiet.</h1>
-        <p className="text-muted mx-auto mt-2 max-w-sm text-sm leading-6">
-          Please refresh and try again.
-        </p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+          Something went quiet.
+        </h1>
+        <p className="text-muted mt-3 max-w-sm text-sm leading-6">Please refresh and try again.</p>
         <button
           type="button"
           onClick={reloadPage}
-          className="bg-ink text-paper-raised hover:bg-mineral-dark mt-7 rounded-sm px-4 py-2 text-sm font-medium"
+          className="bg-ink text-paper-raised hover:bg-mineral-dark focus-visible:outline-mineral mt-7 rounded-full px-5 py-2.5 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          Reload
+          Reload Slate
         </button>
       </section>
     </main>

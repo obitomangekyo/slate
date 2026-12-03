@@ -136,162 +136,234 @@ function RouteComponent() {
   return (
     <>
       <WorkspaceHeader />
-      <main className="container mx-auto w-11/12 space-y-8 py-8 md:py-10">
-        <HomeStarredSection />
-        <section aria-labelledby="recents-heading">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="recents-heading" className="text-lg font-semibold tracking-tight">
-              Recents
-            </h2>
-            {slates.length > 0 && (
-              <Button onClick={create} disabled={createSlate.isPending}>
-                {createSlate.isPending ? "Creating..." : "New slate"}
-              </Button>
-            )}
-          </div>
-
-          <div className="mb-5 flex flex-wrap gap-3">
-            <InputGroup className="min-w-56 flex-1">
-              <InputGroupAddon>
-                <Search aria-hidden="true" />
-              </InputGroupAddon>
-              <InputGroupInput
-                aria-label="Search slates, people, or IDs"
-                value={searchText}
-                onChange={handleSearchChange}
-                placeholder="Search slates, people, or IDs"
-                type="search"
-              />
-            </InputGroup>
-            <Popover>
-              <PopoverTrigger render={popoverTriggerRender}>
-                Filters <NavArrowDown aria-hidden="true" />
-              </PopoverTrigger>
-              <PopoverContent align="end">
-                <PopoverTitle>Filter slates</PopoverTitle>
-
-                <form onSubmit={applyFilters} className="grid gap-4">
-                  <div className="grid gap-1.5 text-xs font-medium">
-                    <span>Ownership</span>
-
-                    <Controller
-                      control={filterForm.control}
-                      name="scope"
-                      render={ownershipControllerRender}
-                    />
-                  </div>
-
-                  <div className="grid gap-1.5 text-xs font-medium">
-                    <span>Starred</span>
-
-                    <Controller
-                      control={filterForm.control}
-                      name="starred"
-                      render={starredControllerRender}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <Button type="button" variant="ghost" onClick={clearFilters}>
-                      Reset
-                    </Button>
-
-                    <Button type="submit">Apply filters</Button>
-                  </div>
-                </form>
-              </PopoverContent>
-            </Popover>
-          </div>
-
-          {query.data ? (
-            slates.length ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-                {slates.map((slate) => (
-                  <RecentSlateCard
-                    key={slate.id}
-                    slate={slate}
-                    activeUsers={presenceBySlate[slate.id] ?? EMPTY_ACTIVE_USERS}
-                  />
-                ))}
-              </div>
-            ) : search || appliedFilters.starred !== "all" || appliedFilters.scope !== "all" ? (
-              <Empty className="gap-3 py-8">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <Search aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>No matching slates</EmptyTitle>
-                  <EmptyDescription>Try changing your search or filters.</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <Empty className="gap-3 py-8">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
+      <main className="bg-paper text-ink relative min-h-[calc(100svh-4.5rem)] overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(#b6ad99_0.55px,transparent_0.55px)] bg-size-[18px_18px] opacity-35"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-40 -right-36 size-128 rounded-full bg-[radial-gradient(circle,rgb(210_210_122/24%),transparent_68%)]"
+        />
+        <div className="relative container mx-auto w-11/12 space-y-8 py-7 md:space-y-10 md:py-10">
+          <section className="bg-mineral-dark text-paper-raised relative isolate overflow-hidden rounded-2xl shadow-[0_24px_70px_-38px_rgba(24,38,43,0.65)] sm:rounded-3xl">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_78%_45%,rgb(210_210_122/18%),transparent_42%),linear-gradient(115deg,transparent_42%,rgb(24_38_43/18%))]"
+            />
+            <div className="relative grid min-h-76 items-center gap-8 px-6 py-8 sm:px-9 sm:py-10 lg:grid-cols-[1.05fr_0.95fr] lg:px-12 lg:py-12">
+              <div className="max-w-xl">
+                <p className="text-citron mb-4 text-[0.68rem] font-semibold tracking-[0.2em] uppercase">
+                  A calmer place to think
+                </p>
+                <h1 className="max-w-lg text-4xl leading-[1.04] font-semibold tracking-[-0.045em] sm:text-5xl lg:text-[3.55rem]">
+                  Give your next
+                  <span className="text-citron block">big idea some space.</span>
+                </h1>
+                <p className="text-paper-raised/75 mt-4 max-w-md text-sm leading-6 sm:text-base">
+                  Bring loose thoughts together, make connections, and see where they take you.
+                </p>
+                <div className="mt-7 flex flex-wrap items-center gap-4">
+                  <Button
+                    variant="citron"
+                    size="lg"
+                    onClick={create}
+                    disabled={createSlate.isPending}
+                    className="h-11 rounded-full px-5 shadow-sm"
+                  >
                     <Plus aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle>No slates yet</EmptyTitle>
-                  <EmptyDescription>
-                    Create a slate to start mapping ideas together.
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button onClick={create} disabled={createSlate.isPending}>
-                    {createSlate.isPending ? "Creating..." : "Create new slate"}
+                    {createSlate.isPending ? "Creating your slate..." : "Create a slate"}
                   </Button>
-                </EmptyContent>
-              </Empty>
-            )
-          ) : query.error ? (
-            <Alert variant="destructive">
-              <AlertTitle>Could not load slates</AlertTitle>
-              <AlertDescription>Check your connection and try again.</AlertDescription>
-              <AlertAction>
-                <Button variant="outline" size="sm" onClick={refetchSlates}>
-                  Try again
-                </Button>
-              </AlertAction>
-            </Alert>
-          ) : query.isPending ? (
-            <div>
-              {/* Keep the layout steady while loading, and announce the wait to screen readers. */}
-              <output className="sr-only">Loading recent slates...</output>
-              <div
-                aria-hidden="true"
-                className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5"
-              >
-                {recentSkeletonKeys.map((key) => (
-                  <RecentSlateCardSkeleton key={key} />
-                ))}
+                  <span className="text-paper-raised/55 text-xs">
+                    Quick create{" "}
+                    <kbd className="text-paper-raised/85 ml-1 font-medium">Ctrl / Cmd + N</kbd>
+                  </span>
+                </div>
               </div>
-            </div>
-          ) : null}
 
-          {query.data && hasNextPage && <div ref={endRef} className="h-4" aria-hidden="true" />}
-          {isFetchingNextPage && (
-            <div className="mt-3">
-              <output className="sr-only">Loading more slates...</output>
-              <div
-                aria-hidden="true"
-                className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5"
-              >
-                {nextRecentSkeletonKeys.map((key) => (
-                  <RecentSlateCardSkeleton key={key} />
-                ))}
+              <div aria-hidden="true" className="relative hidden h-56 lg:block">
+                <div className="border-paper-raised/15 absolute top-1/2 left-1/2 size-64 -translate-x-1/2 -translate-y-1/2 rounded-full border" />
+                <div className="border-paper-raised/10 absolute top-1/2 left-1/2 size-80 -translate-x-1/2 -translate-y-1/2 rounded-full border" />
+                <div className="bg-paper-raised/25 absolute top-1/2 left-1/2 h-px w-72 -translate-x-1/2 -translate-y-1/2 rotate-[-24deg]" />
+                <div className="bg-citron text-ink shadow-ink/20 absolute top-5 left-[16%] w-40 -rotate-6 rounded-xl p-4 shadow-xl">
+                  <span className="bg-ink/25 mb-3 block size-2 rounded-full" />
+                  <span className="bg-ink/65 block h-2 w-24 rounded-full" />
+                  <span className="bg-ink/30 mt-2 block h-1.5 w-16 rounded-full" />
+                </div>
+                <div className="bg-paper-raised text-ink shadow-ink/20 absolute top-14 right-[10%] w-44 rotate-3 rounded-xl p-4 shadow-xl">
+                  <span className="text-mineral mb-2 block text-[0.6rem] font-semibold tracking-[0.16em] uppercase">
+                    A new connection
+                  </span>
+                  <span className="bg-ink/65 block h-2 w-28 rounded-full" />
+                  <span className="bg-ink/20 mt-2 block h-1.5 w-20 rounded-full" />
+                  <span className="bg-ink/20 mt-1.5 block h-1.5 w-24 rounded-full" />
+                </div>
+                <div className="bg-clay shadow-ink/20 absolute right-[22%] bottom-3 w-36 -rotate-3 rounded-xl p-4 shadow-xl">
+                  <span className="bg-ink/25 mb-3 block size-2 rounded-full" />
+                  <span className="bg-ink/65 block h-2 w-20 rounded-full" />
+                  <span className="bg-ink/35 mt-2 block h-1.5 w-14 rounded-full" />
+                </div>
+                <span className="bg-citron ring-citron/20 absolute top-[46%] left-[46%] size-3 rounded-full ring-4" />
               </div>
             </div>
-          )}
-          {query.isFetchNextPageError && (
-            <Alert variant="destructive" className="mt-3">
-              <AlertTitle>Could not load more slates</AlertTitle>
-              <AlertAction>
-                <Button variant="outline" size="sm" onClick={retryNextPage}>
-                  Try again
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-        </section>
+          </section>
+
+          <HomeStarredSection />
+          <section aria-labelledby="recents-heading">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-mineral mb-1 text-[0.65rem] font-semibold tracking-[0.18em] uppercase">
+                  Pick up where you left off
+                </p>
+                <h2 id="recents-heading" className="text-2xl font-semibold tracking-tight">
+                  Recent slates
+                </h2>
+              </div>
+            </div>
+
+            <div className="border-line/80 bg-paper-raised/80 mb-5 flex flex-wrap gap-3 rounded-xl border p-3 shadow-sm">
+              <InputGroup className="min-w-56 flex-1">
+                <InputGroupAddon>
+                  <Search aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label="Search slates, people, or IDs"
+                  value={searchText}
+                  onChange={handleSearchChange}
+                  placeholder="Search slates, people, or IDs"
+                  type="search"
+                />
+              </InputGroup>
+              <Popover>
+                <PopoverTrigger render={popoverTriggerRender}>
+                  Filters <NavArrowDown aria-hidden="true" />
+                </PopoverTrigger>
+                <PopoverContent align="end">
+                  <PopoverTitle>Filter slates</PopoverTitle>
+
+                  <form onSubmit={applyFilters} className="grid gap-4">
+                    <div className="grid gap-1.5 text-xs font-medium">
+                      <span>Ownership</span>
+
+                      <Controller
+                        control={filterForm.control}
+                        name="scope"
+                        render={ownershipControllerRender}
+                      />
+                    </div>
+
+                    <div className="grid gap-1.5 text-xs font-medium">
+                      <span>Starred</span>
+
+                      <Controller
+                        control={filterForm.control}
+                        name="starred"
+                        render={starredControllerRender}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <Button type="button" variant="ghost" onClick={clearFilters}>
+                        Reset
+                      </Button>
+
+                      <Button type="submit">Apply filters</Button>
+                    </div>
+                  </form>
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            {query.data ? (
+              slates.length ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+                  {slates.map((slate) => (
+                    <RecentSlateCard
+                      key={slate.id}
+                      slate={slate}
+                      activeUsers={presenceBySlate[slate.id] ?? EMPTY_ACTIVE_USERS}
+                    />
+                  ))}
+                </div>
+              ) : search || appliedFilters.starred !== "all" || appliedFilters.scope !== "all" ? (
+                <Empty className="gap-3 py-8">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <Search aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyTitle>No matching slates</EmptyTitle>
+                    <EmptyDescription>Try changing your search or filters.</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : (
+                <Empty className="gap-3 py-8">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <Plus aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyTitle>No slates yet</EmptyTitle>
+                    <EmptyDescription>
+                      Create a slate to start mapping ideas together.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <Button onClick={create} disabled={createSlate.isPending}>
+                      {createSlate.isPending ? "Creating..." : "Create new slate"}
+                    </Button>
+                  </EmptyContent>
+                </Empty>
+              )
+            ) : query.error ? (
+              <Alert variant="destructive">
+                <AlertTitle>Could not load slates</AlertTitle>
+                <AlertDescription>Check your connection and try again.</AlertDescription>
+                <AlertAction>
+                  <Button variant="outline" size="sm" onClick={refetchSlates}>
+                    Try again
+                  </Button>
+                </AlertAction>
+              </Alert>
+            ) : query.isPending ? (
+              <div>
+                {/* Keep the layout steady while loading, and announce the wait to screen readers. */}
+                <output className="sr-only">Loading recent slates...</output>
+                <div
+                  aria-hidden="true"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5"
+                >
+                  {recentSkeletonKeys.map((key) => (
+                    <RecentSlateCardSkeleton key={key} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {query.data && hasNextPage && <div ref={endRef} className="h-4" aria-hidden="true" />}
+            {isFetchingNextPage && (
+              <div className="mt-3">
+                <output className="sr-only">Loading more slates...</output>
+                <div
+                  aria-hidden="true"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5"
+                >
+                  {nextRecentSkeletonKeys.map((key) => (
+                    <RecentSlateCardSkeleton key={key} />
+                  ))}
+                </div>
+              </div>
+            )}
+            {query.isFetchNextPageError && (
+              <Alert variant="destructive" className="mt-3">
+                <AlertTitle>Could not load more slates</AlertTitle>
+                <AlertAction>
+                  <Button variant="outline" size="sm" onClick={retryNextPage}>
+                    Try again
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
+          </section>
+        </div>
       </main>
     </>
   );
