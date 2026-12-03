@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 export function getContext() {
-  // Create one cache for this router context so users do not share cached account data.
+  // Create one cache per router so account data does not cross browser sessions.
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {

@@ -42,7 +42,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Setup flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
+        uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Deploy web app
         if: matrix.service == 'web'
@@ -61,7 +61,7 @@ jobs:
             exit 1
           fi
           if [ -z "$VITE_API_URL" ]; then
-            echo "::error::Set the VITE_API_URL variable for this GitHub environment to the API origin."
+            echo "::error::Set the VITE_API_URL variable for this GitHub environment to the API origin used by the Nginx proxy."
             exit 1
           fi
           flyctl deploy . --config "${{ matrix.config }}" --app "$FLY_APP_NAME" --ha=true \
@@ -84,6 +84,7 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MAIL_USER: ${{ secrets.MAIL_USER }}
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          NODE_ENV: ${{ secrets.NODE_ENV }}
           WEB_APP_URL: ${{ vars.WEB_APP_URL }}
           GOOGLE_REDIRECT_URI: ${{ vars.GOOGLE_REDIRECT_URI }}
           CORS_ORIGINS: ${{ vars.WEB_APP_URL }}
@@ -91,6 +92,14 @@ jobs:
           # Fly secrets are imported before deploy so the new machine can start safely.
           if [ -z "$FLY_APP_NAME" ]; then
             echo "::error::Set the FLY_API_APP variable for this GitHub environment."
+            exit 1
+          fi
+          expected_node_env=development
+          if [ "${{ github.event.workflow_run.head_branch }}" = "staging" ]; then
+            expected_node_env=staging
+          fi
+          if [ "$NODE_ENV" != "$expected_node_env" ]; then
+            echo "::error::Set the NODE_ENV secret to $expected_node_env in this GitHub environment."
             exit 1
           fi
           for name in MONGODB_URI JWT_ACCESS_SECRET JWT_REFRESH_SECRET EMAIL_VERIFICATION_SECRET \
@@ -113,4 +122,5 @@ jobs:
           GOOGLE_REDIRECT_URI=$GOOGLE_REDIRECT_URI
           CORS_ORIGINS=$CORS_ORIGINS
           EOF
-          flyctl deploy . --config "${{ matrix.config }}" --app "$FLY_APP_NAME" --ha=true
+          flyctl deploy . --config "${{ matrix.config }}" --app "$FLY_APP_NAME" --ha=true \
+            --env "NODE_ENV=$NODE_ENV"

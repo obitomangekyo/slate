@@ -59,24 +59,28 @@ export function WorkspaceHeader() {
         : "opacity-100";
 
   return (
-    <header className="border-line bg-paper-raised border-b">
-      <div className="container mx-auto flex h-16 w-11/12 items-center justify-between">
-        <div className="flex items-center gap-5">
-          <Link to="/" className="flex items-center text-xs leading-none" aria-label="Slate home">
-            <SlateAppIcon aria-hidden="true" className="h-[3em]" />
-            <span className="mr-3 ml-1 text-[2em] font-semibold tracking-tight">Slate</span>
+    <header className="border-paper-raised/10 bg-ink/95 text-paper-raised sticky top-0 z-30 border-b backdrop-blur-md">
+      <div className="container mx-auto flex h-18 w-11/12 items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Link to="/" className="flex items-center gap-2.5 leading-none" aria-label="Slate home">
+            <SlateAppIcon aria-hidden="true" className="size-10" />
+            <span className="text-xl font-semibold tracking-tight">Slate</span>
           </Link>
+          <span aria-hidden="true" className="bg-paper-raised/20 hidden h-6 w-px sm:block" />
+          <span className="text-paper-raised/65 hidden text-[0.65rem] font-semibold tracking-[0.18em] uppercase sm:inline">
+            Workspace
+          </span>
         </div>
         {/* Keep profile details and account actions together in one small menu. */}
         <DropdownMenu>
           {/* Wait for the auth check before opening a menu with user-specific details. */}
           <DropdownMenuTrigger
-            className="border-line bg-paper text-ink hover:bg-paper-raised flex size-9 items-center justify-center rounded-full border text-sm font-semibold"
+            className="border-paper-raised/20 bg-paper-raised/10 text-paper-raised hover:bg-paper-raised/20 focus-visible:outline-citron flex size-10 items-center justify-center rounded-full border text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
             aria-label={isUserPending ? "Loading account" : "Account menu"}
             disabled={isUserPending}
           >
             {isUserPending ? (
-              <Skeleton className="size-5 rounded-full" />
+              <Skeleton className="bg-paper-raised/25 size-5 rounded-full" />
             ) : (
               (user?.name?.slice(0, 1).toUpperCase() ?? "?")
             )}

@@ -143,6 +143,7 @@ jobs:
         env:
           FLY_WEB_APP: ${{ vars.FLY_WEB_APP }}
           FLY_API_APP: ${{ vars.FLY_API_APP }}
+          NODE_ENV: ${{ secrets.NODE_ENV }}
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           WEB_APP_URL: ${{ vars.WEB_APP_URL }}
           GOOGLE_REDIRECT_URI: ${{ vars.GOOGLE_REDIRECT_URI }}
@@ -157,7 +158,7 @@ jobs:
           MAIL_USER: ${{ secrets.MAIL_USER }}
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
         run: |
-          for name in FLY_WEB_APP FLY_API_APP VITE_API_URL WEB_APP_URL GOOGLE_REDIRECT_URI \
+          for name in FLY_WEB_APP FLY_API_APP NODE_ENV VITE_API_URL WEB_APP_URL GOOGLE_REDIRECT_URI \
             FLY_API_TOKEN_WEB FLY_API_TOKEN_API MONGODB_URI JWT_ACCESS_SECRET JWT_REFRESH_SECRET \
             EMAIL_VERIFICATION_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MAIL_USER MAIL_PASSWORD; do
             if [ -z "${!name}" ]; then
@@ -165,6 +166,10 @@ jobs:
               exit 1
             fi
           done
+          if [ "$NODE_ENV" != "production" ]; then
+            echo "::error::Set the NODE_ENV secret to production in the production GitHub Environment."
+            exit 1
+          fi
 
       - name: Setup flyctl
         uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
@@ -181,6 +186,7 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MAIL_USER: ${{ secrets.MAIL_USER }}
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          NODE_ENV: ${{ secrets.NODE_ENV }}
           WEB_APP_URL: ${{ vars.WEB_APP_URL }}
           GOOGLE_REDIRECT_URI: ${{ vars.GOOGLE_REDIRECT_URI }}
           CORS_ORIGINS: ${{ vars.WEB_APP_URL }}
@@ -198,7 +204,8 @@ jobs:
             "GOOGLE_REDIRECT_URI=$GOOGLE_REDIRECT_URI" \
             "CORS_ORIGINS=$CORS_ORIGINS" \
             | flyctl secrets import --app "$FLY_APP_NAME" --stage
-          flyctl deploy . --config apps/api/fly.toml --app "$FLY_APP_NAME" --ha=true
+          flyctl deploy . --config apps/api/fly.toml --app "$FLY_APP_NAME" --ha=true \
+            --env "NODE_ENV=$NODE_ENV"
 
       - name: Deploy web app
         env:
