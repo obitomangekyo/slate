@@ -28,7 +28,7 @@ function InputOTPGroup({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-slot="input-otp-group"
-      className={cn("flex items-center gap-2", className)}
+      className={cn("flex w-full items-center justify-between gap-2", className)}
       {...props}
     />
   );
@@ -53,7 +53,7 @@ function InputOTPSlot({
       data-slot="input-otp-slot"
       data-active={isActive}
       className={cn(
-        "border-line bg-paper text-ink data-[active=true]:border-mineral data-[active=true]:ring-mineral/25 aria-invalid:border-clay aria-invalid:ring-clay/25 relative flex size-11 items-center justify-center rounded-sm border text-lg font-medium transition-colors outline-none aria-invalid:ring-2 data-[active=true]:ring-2",
+        "border-line bg-paper text-ink data-[active=true]:border-mineral data-[active=true]:ring-mineral/25 aria-invalid:border-clay aria-invalid:ring-clay/25 relative flex aspect-50/53 flex-1 items-center justify-center rounded-sm border text-lg font-medium transition-colors outline-none aria-invalid:ring-2 data-[active=true]:ring-2",
         className,
       )}
       {...props}

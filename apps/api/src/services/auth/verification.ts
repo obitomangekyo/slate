@@ -7,11 +7,11 @@ import { HttpError } from "#/lib/httpErrors";
 import { UserModel } from "#/models/user";
 import { pickCursorColor } from "#/services/auth/user";
 
-const VERIFICATION_TTL_MS = 10 * 60 * 1000;
+const VERIFICATION_TTL_MS = 10 * 60 * 1_000;
 // A person can request at most one replacement code per minute.
-const RESEND_INTERVAL_MS = 60 * 1000;
+const RESEND_INTERVAL_MS = 60 * 1_000;
 // Keep the five-guess limit across resends, then allow another set after this window.
-const VERIFICATION_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+const VERIFICATION_ATTEMPT_WINDOW_MS = 15 * 60 * 1_000;
 const MAX_VERIFICATION_ATTEMPTS = 5;
 const VERIFICATION_CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const VERIFICATION_USER_FIELDS =

@@ -11,19 +11,19 @@ export function StarredSlateCard({ slate }: { slate: SlateSummary }) {
   const starMutation = useToggleStarredMutation();
   const slateRouteParams = useMemo(() => ({ slateId: slate.id }), [slate.id]);
   const removeStar = useCallback(
-    async () => await starMutation.mutateAsync({ slateId: slate.id, starred: false }),
+    () => starMutation.mutate({ slateId: slate.id, starred: false }),
     [slate.id, starMutation],
   );
 
   return (
-    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-28 flex-col justify-center rounded-xl border p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-28 flex-col justify-center rounded-sm border p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <Link
         to="/s/$slateId"
         params={slateRouteParams}
         aria-label={`Open ${slate.title}`}
         className="focus-visible:outline-mineral flex items-center gap-3 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        <span className="bg-citron/20 text-citron flex size-9 shrink-0 items-center justify-center rounded-xs">
+        <span className="bg-citron/20 text-citron-dark flex size-9 shrink-0 items-center justify-center rounded-xs">
           <Star className="size-4 fill-current" aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">
@@ -31,7 +31,7 @@ export function StarredSlateCard({ slate }: { slate: SlateSummary }) {
             {slate.title}
           </span>
           <span className="text-muted mt-1 block text-xs">
-            {slate.nodeCount} items ·{" "}
+            {slate.nodeCount} {slate.nodeCount === 1 ? "item" : "items"} ·{" "}
             {formatDistanceToNow(new Date(slate.updatedAt), { addSuffix: true })}
           </span>
         </span>
@@ -48,7 +48,7 @@ export function StarredSlateCard({ slate }: { slate: SlateSummary }) {
         aria-pressed={slate.starred}
         disabled={starMutation.isPending}
         onClick={removeStar}
-        className="text-muted hover:text-clay absolute top-1 right-1 size-7"
+        className="text-muted hover:text-clay-dark absolute top-1 right-1 size-7"
       >
         <Star className="size-3.5 fill-current" />
       </Button>

@@ -1,9 +1,10 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { KeyboardChordHint } from "#/components/keyboard-chord-hint";
 import { authQueryOptions } from "#/lib/auth";
 
 export const Route = createFileRoute("/_is_in")({
   beforeLoad: async ({ context, location }) => {
-    // Check login before loading any page inside this route group.
+    // Resolve the signed-in user before showing any page in the workspace.
     const user = await context.queryClient.query({ ...authQueryOptions, staleTime: "static" });
 
     if (!user) {
@@ -16,5 +17,10 @@ export const Route = createFileRoute("/_is_in")({
 
     return { user };
   },
-  component: Outlet,
+  component: () => (
+    <>
+      <Outlet />
+      <KeyboardChordHint />
+    </>
+  ),
 });

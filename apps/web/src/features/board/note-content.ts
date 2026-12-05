@@ -1,5 +1,7 @@
 import { sanitize } from "isomorphic-dompurify";
 
+export const NOTE_CONTENT_CLASS_NAME = "note-content prose prose-sm prose-notes max-w-none";
+
 const NOTE_HTML_TAGS = [
   "blockquote",
   "br",

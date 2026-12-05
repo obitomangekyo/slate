@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
 const buttonVariants = cva(
-  "group/button focus-visible:border-mineral focus-visible:ring-mineral/30 aria-invalid:border-clay aria-invalid:ring-clay/25 inline-flex shrink-0 items-center justify-center rounded-sm border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-45 aria-invalid:ring-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button focus-visible:border-mineral focus-visible:ring-mineral/30 aria-invalid:border-clay aria-invalid:ring-clay/25 inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-45 aria-invalid:ring-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -12,7 +12,7 @@ const buttonVariants = cva(
         outline:
           "border-line bg-paper-raised text-ink hover:border-mineral hover:bg-paper aria-expanded:border-mineral aria-expanded:bg-paper",
         secondary:
-          "border-line/70 bg-paper text-ink hover:border-line hover:bg-paper-raised aria-expanded:bg-paper-raised",
+          "border-line bg-paper text-ink hover:border-mineral hover:bg-paper-raised aria-expanded:bg-paper-raised",
         ghost:
           "text-muted hover:bg-paper-raised hover:text-ink aria-expanded:bg-paper-raised aria-expanded:text-ink",
         clay: "border-ink/15 bg-clay text-ink hover:bg-clay/85 focus-visible:border-ink focus-visible:ring-clay/35",

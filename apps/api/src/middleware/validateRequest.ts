@@ -30,13 +30,15 @@ export function validateRequest<TSchema extends ZodType>(
       }
 
       try {
-        middleware(req, res, (error?: unknown) => {
-          if (error) {
-            next(error);
-            return;
-          }
-          runNextMiddleware(index + 1);
-        });
+        Promise.resolve(
+          middleware(req, res, (error?: unknown) => {
+            if (error) {
+              next(error);
+              return;
+            }
+            runNextMiddleware(index + 1);
+          }),
+        ).catch(next);
       } catch (error) {
         next(error);
       }

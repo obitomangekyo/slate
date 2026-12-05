@@ -13,6 +13,7 @@ import {
   useWatch,
 } from "react-hook-form";
 import { AuthFormTransition } from "#/components/auth/auth-form-transition";
+import { AuthPending } from "#/components/auth/auth-pending";
 import { PasswordInput } from "#/components/auth/password-input";
 import { Alert, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -100,6 +101,9 @@ function RegistrationCodeInput({
 
 // Guests cannot visit registration after the current-user query finds a session.
 export const Route = createFileRoute("/_is_out/register")({
+  pendingMs: 0,
+  pendingMinMs: 250,
+  pendingComponent: () => <AuthPending mode="register" />,
   head: () => ({ meta: [{ title: "Create an account · Slate" }] }),
   validateSearch: registerSearchSchema,
   beforeLoad: async ({ context }) => {
@@ -297,7 +301,7 @@ function RouteComponent() {
               </span>
             </div>
             {assessment && assessment.score < MIN_PASSWORD_SCORE && (
-              <p className="text-clay text-xs">
+              <p className="text-clay-dark text-xs">
                 This password is too easy to guess. Slate requires a Strong password or better.
                 {assessment.feedback ? ` ${assessment.feedback}` : ""}
               </p>

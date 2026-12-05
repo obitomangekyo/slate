@@ -83,7 +83,7 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/dropdown-menu-item text-ink data-highlighted:bg-paper data-highlighted:text-ink focus:bg-paper focus:text-ink data-[variant=destructive]:text-clay data-[variant=destructive]:data-highlighted:bg-clay/10 data-[variant=destructive]:focus:bg-clay/10 data-[variant=destructive]:*:[svg]:text-clay relative flex cursor-pointer items-center gap-2 rounded-xs px-3 py-2 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-45 data-inset:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/dropdown-menu-item text-ink data-highlighted:bg-paper data-highlighted:text-ink focus:bg-paper focus:text-ink data-[variant=destructive]:text-clay-dark data-[variant=destructive]:data-highlighted:bg-clay/10 data-[variant=destructive]:focus:bg-clay/10 data-[variant=destructive]:*:[svg]:text-clay-dark relative flex cursor-pointer items-center gap-2 rounded-xs px-3 py-2 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-45 data-inset:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}

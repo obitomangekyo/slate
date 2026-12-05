@@ -40,9 +40,9 @@ authRouter.get("/google", (_req, res) => {
   const cookieOptions = {
     httpOnly: true,
     sameSite: "lax",
-    secure: env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production",
     path: "/api/auth/google",
-    maxAge: 10 * 60 * 1000,
+    maxAge: 10 * 60 * 1_000,
   } satisfies CookieOptions;
 
   res.cookie("google_oauth_state", state, cookieOptions);

@@ -17,6 +17,7 @@ import { useUpdateSlateMutation } from "#/lib/slates";
 import { CopyLinkArea } from "./copy-link-area";
 import { DeleteSlateAction } from "./delete-slate-action";
 import { InviteCollaboratorsAction } from "./invite-collaborators-action";
+import { ManageCollaboratorRolesAction } from "./manage-collaborator-roles-action";
 
 type SlateDrawerProps = Pick<SlateDetail, "ownerId" | "collaborators" | "isPublic"> & {
   userId?: string;
@@ -63,11 +64,14 @@ function SlateDrawer({ userId, ownerId, collaborators, isPublic }: SlateDrawerPr
       </DrawerTrigger>
       <DrawerContent className="border-line bg-paper-raised text-ink rounded-sm border shadow-xl">
         <DrawerHeader>
-          <DrawerTitle>Slate actions</DrawerTitle>
+          <DrawerTitle>Board actions</DrawerTitle>
         </DrawerHeader>
         <div className="flex flex-1 flex-col gap-2 p-4">
           <div className="flex flex-1 flex-col gap-2">
-            {canInvite && <InviteCollaboratorsAction onInvited={onInvited} />}
+            {canInvite && (
+              <InviteCollaboratorsAction canInviteEditor={isOwner} onInvited={onInvited} />
+            )}
+            {isOwner && <ManageCollaboratorRolesAction collaborators={collaborators} />}
             {isPublic && <CopyLinkArea />}
             {isOwner && (
               <Field orientation="horizontal">

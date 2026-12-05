@@ -39,7 +39,7 @@ export const authQueryOptions = queryOptions({
       throw error;
     }
   },
-  staleTime: 5 * 60 * 1000,
+  staleTime: 5 * 60 * 1_000,
 });
 
 export function useLoginMutation() {

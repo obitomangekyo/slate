@@ -24,14 +24,35 @@ function getEstimator() {
     estimatorPromise = Promise.all([
       import("@zxcvbn-ts/core"),
       import("@zxcvbn-ts/language-common"),
-      import("@zxcvbn-ts/language-en"),
+      import("@zxcvbn-ts/language-en/dist/commonWords.json.mjs"),
+      import("@zxcvbn-ts/language-en/dist/firstnames.json.mjs"),
+      import("@zxcvbn-ts/language-en/dist/lastnames.json.mjs"),
+      import("@zxcvbn-ts/language-en/dist/wikipedia.json.mjs"),
+      import("@zxcvbn-ts/language-en/dist/wordSequences.json.mjs"),
+      import("@zxcvbn-ts/language-en/dist/translations.mjs"),
     ])
       .then(
-        ([{ ZxcvbnFactory }, common, english]) =>
+        ([
+          { ZxcvbnFactory },
+          common,
+          commonWords,
+          firstnames,
+          lastnames,
+          wikipedia,
+          wordSequences,
+          translations,
+        ]) =>
           new ZxcvbnFactory({
-            dictionary: { ...common.dictionary, ...english.dictionary },
+            dictionary: {
+              ...common.dictionary,
+              "commonWords-en": commonWords.default,
+              "firstnames-en": firstnames.default,
+              "lastnames-en": lastnames.default,
+              "wikipedia-en": wikipedia.default,
+              ...wordSequences.default,
+            },
             graphs: common.adjacencyGraphs,
-            translations: english.translations,
+            translations: translations.default,
           }),
       )
       .catch((error) => {

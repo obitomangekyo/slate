@@ -2,6 +2,7 @@ import { DEFAULT_NOTE_DIMENSIONS, type Point } from "@slate/shared";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import type { RefObject } from "react";
 import { useCallback } from "react";
+import { useKeyboardSequence } from "#/hooks/use-keyboard-sequence";
 import { useBoardStore } from "./useBoardStore";
 
 interface BoardKeyboardActionsProps {
@@ -110,8 +111,9 @@ export function BoardKeyboardActions({
     [canEdit, editingNodeId, onRedoHistory, pendingDeleteNodeId],
   );
 
+  useKeyboardSequence("N", createNoteAtCenter);
+
   useHotkeys([
-    { hotkey: "Mod+N", callback: createNoteAtCenter },
     { hotkey: "Backspace", callback: handleDeleteSelectedNote },
     { hotkey: "Delete", callback: handleDeleteSelectedNote },
     { hotkey: "Mod+Z", callback: handleUndo },

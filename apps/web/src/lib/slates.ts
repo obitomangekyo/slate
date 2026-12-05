@@ -7,9 +7,12 @@ import type {
   InviteSlateCollaboratorsInput,
   SlateDetail,
   SlateSummary,
+  UpdateSlateCollaboratorRole,
 } from "@slate/shared";
 import {
+  type InfiniteData,
   infiniteQueryOptions,
+  type QueryKey,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -21,6 +24,9 @@ import { toastManager } from "#/components/ui/toast";
 import { api } from "#/lib/api";
 import { authQueryOptions } from "#/lib/auth";
 import { applyPendingBoardChanges, cacheSlate, loadCachedSlate } from "#/lib/board-cache";
+
+type SlateListPage = { slates: SlateSummary[]; nextCursor: string | null };
+type SlatePagesData = InfiniteData<SlateListPage, string | null>;
 
 // Each query unwraps the shared API envelope and returns only the slate data its UI needs.
 export const slatesQueryOptions = queryOptions({
@@ -261,6 +267,45 @@ export function useInviteCollaboratorsMutation(slateId: string) {
   });
 }
 
+export function useUpdateCollaboratorRoleMutation(slateId: string) {
+  const queryClient = useQueryClient();
+  const queryKey = ["slates", slateId] as const;
+  return useMutation<
+    { userId: string; role: UpdateSlateCollaboratorRole["role"] },
+    AxiosError<ApiErrorResponse>,
+    { userId: string; role: UpdateSlateCollaboratorRole["role"] },
+    { previous: SlateDetail | undefined }
+  >({
+    mutationFn: async ({ userId, role }) => {
+      const { data } = await api.patch<
+        ApiSuccessResponse<{ userId: string; role: UpdateSlateCollaboratorRole["role"] }>
+      >(`/slates/${slateId}/collaborators/${userId}`, { role });
+      return data.data;
+    },
+    onMutate: async ({ userId, role }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<SlateDetail>(queryKey);
+      queryClient.setQueryData<SlateDetail>(queryKey, (current) =>
+        current
+          ? {
+              ...current,
+              collaborators: current.collaborators.map((person) =>
+                person.userId === userId ? { ...person, role } : person,
+              ),
+            }
+          : current,
+      );
+      return { previous };
+    },
+    onError: (_error, _variables, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
+  });
+}
+
 export function useCreateSlateMutation() {
   const queryClient = useQueryClient();
 
@@ -295,7 +340,14 @@ export function useToggleStarredMutation() {
     void,
     AxiosError<ApiErrorResponse>,
     { slateId: string; starred: boolean },
-    void
+    {
+      previousListStarred: boolean | undefined;
+      previousDetailStarred: boolean | undefined;
+      pageSnapshots: Array<{
+        queryKey: QueryKey;
+        placements: Array<{ pageIndex: number; slateIndex: number; slate: SlateSummary }>;
+      }>;
+    }
   >({
     mutationFn: async ({ slateId, starred }) => {
       if (starred) {
@@ -304,20 +356,119 @@ export function useToggleStarredMutation() {
         await api.delete(`/slates/${slateId}/star`);
       }
     },
-    onMutate: async () => {
-      // Avoid an older in-flight page response overwriting the refreshed shelves.
-      await queryClient.cancelQueries({ queryKey: ["slates", "pages"] });
+    onMutate: async ({ slateId, starred }) => {
+      await queryClient.cancelQueries({ queryKey: ["slates"] });
+
+      const previousList = queryClient.getQueryData<SlateSummary[]>(slatesQueryOptions.queryKey);
+      const previousDetail = queryClient.getQueryData<SlateDetail>(["slates", slateId]);
+      const pageSnapshots = queryClient
+        .getQueriesData<SlatePagesData>({ queryKey: ["slates", "pages"] })
+        .map(([queryKey, data]) => ({
+          queryKey,
+          placements:
+            data?.pages.flatMap((page, pageIndex) =>
+              page.slates.flatMap((slate, slateIndex) =>
+                slate.id === slateId ? [{ pageIndex, slateIndex, slate }] : [],
+              ),
+            ) ?? [],
+        }));
+      const sourceSlate =
+        previousList?.find((slate) => slate.id === slateId) ??
+        pageSnapshots
+          .flatMap(({ placements }) => placements)
+          .find(({ slate }) => slate.id === slateId)?.slate;
+
+      queryClient.setQueryData<SlateSummary[]>(slatesQueryOptions.queryKey, (current) =>
+        current?.map((slate) => (slate.id === slateId ? { ...slate, starred } : slate)),
+      );
+      queryClient.setQueryData<SlateDetail>(["slates", slateId], (current) =>
+        current ? { ...current, starred } : current,
+      );
+
+      for (const snapshot of pageSnapshots) {
+        queryClient.setQueryData<SlatePagesData>(snapshot.queryKey, (current) => {
+          if (!current) return current;
+          const options = snapshot.queryKey[2] as SlateListOptions | undefined;
+          const includeSlate = options?.starred === undefined || options.starred === starred;
+          const alreadyIncluded = current.pages.some((page) =>
+            page.slates.some((slate) => slate.id === slateId),
+          );
+          const pages = current.pages.map((page) => ({
+            ...page,
+            slates: page.slates
+              .filter((slate) => includeSlate || slate.id !== slateId)
+              .map((slate) => (slate.id === slateId ? { ...slate, starred } : slate)),
+          }));
+
+          if (
+            includeSlate &&
+            !alreadyIncluded &&
+            starred &&
+            options?.starred === true &&
+            !options.scope &&
+            !options.search &&
+            sourceSlate &&
+            pages[0]
+          ) {
+            pages[0] = { ...pages[0], slates: [{ ...sourceSlate, starred }, ...pages[0].slates] };
+          }
+
+          return { ...current, pages };
+        });
+      }
+
+      return {
+        previousListStarred: previousList?.find((slate) => slate.id === slateId)?.starred,
+        previousDetailStarred: previousDetail?.starred,
+        pageSnapshots,
+      };
     },
-    onError: (err) => {
+    onError: (err, { slateId }, context) => {
+      const previousListStarred = context?.previousListStarred;
+      const previousDetailStarred = context?.previousDetailStarred;
+      if (previousListStarred !== undefined) {
+        queryClient.setQueryData<SlateSummary[]>(slatesQueryOptions.queryKey, (current) =>
+          current?.map((slate) =>
+            slate.id === slateId ? { ...slate, starred: previousListStarred } : slate,
+          ),
+        );
+      }
+      if (previousDetailStarred !== undefined) {
+        queryClient.setQueryData<SlateDetail>(["slates", slateId], (current) =>
+          current ? { ...current, starred: previousDetailStarred } : current,
+        );
+      }
+      for (const snapshot of context?.pageSnapshots ?? []) {
+        queryClient.setQueryData<SlatePagesData>(snapshot.queryKey, (current) => {
+          if (!current) return current;
+          const currentSlate = current.pages
+            .flatMap((page) => page.slates)
+            .find((slate) => slate.id === slateId);
+          const pages = current.pages.map((page) => ({
+            ...page,
+            slates: page.slates.filter((slate) => slate.id !== slateId),
+          }));
+          for (const placement of snapshot.placements) {
+            const page = pages[placement.pageIndex];
+            if (!page) continue;
+            const slate = currentSlate
+              ? { ...currentSlate, starred: placement.slate.starred }
+              : placement.slate;
+            page.slates.splice(placement.slateIndex, 0, slate);
+          }
+          return { ...current, pages };
+        });
+      }
       toastManager.add({
         type: "error",
         title: "Could not update starred",
         description: err.response?.data?.message ?? "Please try again.",
       });
     },
-    onSettled: () => {
+    onSettled: (_data, _error, { slateId }) => {
       queryClient.invalidateQueries({ queryKey: slatesQueryOptions.queryKey });
       queryClient.invalidateQueries({ queryKey: ["slates", "pages"] });
+      queryClient.invalidateQueries({ queryKey: ["slates", slateId] });
     },
   });
 }

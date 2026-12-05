@@ -1,17 +1,22 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @import "@fontsource-variable/inter";
+
+@plugin "@tailwindcss/typography";
 
 @theme inline {
   --font-sans: "Inter Variable", sans-serif;
   --color-ink: #18262b;
   --color-paper: #f2ecdd;
   --color-paper-raised: #faf7ef;
-  --color-mineral: #54776e;
+  --color-mineral: #496b60;
   --color-mineral-dark: #36584f;
   --color-clay: #ce684b;
   --color-citron: #d2d27a;
-  --color-line: #d8d1c1;
-  --color-muted: #65716d;
+  --color-line: #898477;
+  --color-muted: #52605b;
+  --color-citron-dark: #66652f;
+  --color-clay-dark: #9a4d38;
 }
 
 @theme {
@@ -59,13 +64,64 @@ body {
   position: relative;
 }
 
+a[href],
+button,
+summary,
+select,
+label[for],
+input[type="checkbox"],
+input[type="radio"],
+input[type="file"],
+input[type="submit"],
+input[type="button"],
+input[type="reset"],
+input[type="range"],
+input[type="color"],
+[role="button"],
+[role="link"],
+[role="tab"],
+[role="menuitem"],
+[role="option"],
+[role="switch"],
+label:has(> input[type="checkbox"], > input[type="radio"]) {
+  cursor: pointer;
+}
+
+:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 .note-rich-text-editor p.is-editor-empty:first-child::before {
   color: var(--color-muted);
   content: attr(data-placeholder);
   float: left;
   height: 0;
-  opacity: 0.68;
   pointer-events: none;
+}
+
+.note-content {
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+@utility prose-notes {
+  --tw-prose-body: var(--color-ink);
+  --tw-prose-headings: var(--color-ink);
+  --tw-prose-bold: var(--color-ink);
+  --tw-prose-links: var(--color-mineral-dark);
+  --tw-prose-bullets: var(--color-mineral);
+  --tw-prose-counters: var(--color-muted);
+  --tw-prose-hr: var(--color-line);
+  --tw-prose-quotes: var(--color-ink);
+  --tw-prose-quote-borders: var(--color-line);
+  --tw-prose-code: var(--color-ink);
+  --tw-prose-pre-code: var(--color-ink);
+  --tw-prose-pre-bg: rgb(24 38 43 / 5%);
+}
+
+.note-content--preview pre {
+  overflow: hidden;
 }
 
 .auth-stage {
@@ -112,19 +168,18 @@ body {
   position: absolute;
   z-index: -1;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   pointer-events: none;
 }
 
-.auth-scene::before,
-.auth-scene::after {
+.auth-blob {
   position: absolute;
   display: block;
   border: 1px solid rgb(84 119 110 / 36%);
-  content: "";
+  pointer-events: none;
 }
 
-.auth-scene::before {
+.auth-blob--mineral {
   top: 8%;
   left: 33%;
   width: clamp(300px, 45vw, 680px);
@@ -141,7 +196,7 @@ body {
     0 0 0 62px rgb(84 119 110 / 3%);
 }
 
-.auth-scene::after {
+.auth-blob--clay {
   top: 58%;
   left: -6%;
   width: clamp(210px, 30vw, 420px);
@@ -161,7 +216,6 @@ body {
 
 .auth-content {
   position: relative;
-  min-height: max(calc(100svh - 7rem), 32rem);
 }
 
 .auth-editorial {
@@ -198,7 +252,7 @@ body {
 .auth-form-card {
   padding: clamp(22px, 3vw, 38px);
   border: 1px solid rgb(255 255 255 / 74%);
-  border-radius: 25px;
+  border-radius: 0.25rem;
   background: rgb(250 247 239 / 92%);
   box-shadow:
     0 30px 90px rgb(24 38 43 / 13%),
@@ -225,13 +279,13 @@ body {
 }
 
 @media (max-width: 63.999rem) {
-  .auth-scene::before {
+  .auth-blob--mineral {
     top: 5%;
     left: 12%;
     width: 92vw;
   }
 
-  .auth-scene::after {
+  .auth-blob--clay {
     top: 62%;
     left: -28%;
     width: 78vw;

@@ -72,7 +72,7 @@ function SlateTitleInput({
               type="button"
               aria-label="Retry title save"
               onClick={retryTitleSave}
-              className="text-clay"
+              className="text-clay-dark"
             >
               <WarningTriangle aria-hidden="true" />
             </InputGroupButton>

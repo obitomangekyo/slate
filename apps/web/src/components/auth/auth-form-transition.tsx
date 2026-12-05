@@ -6,14 +6,16 @@ import { useMedia } from "react-use";
 export function AuthFormTransition({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)", true);
-  const style = useSpring({
-    from: { opacity: 0, y: 18, blur: 9 },
-    to: { opacity: 1, y: 0, blur: 0 },
-    reset: true,
-    config: config.gentle,
-    immediate: reducedMotion,
-    keys: [pathname],
-  });
+  const [style] = useSpring(
+    () => ({
+      from: { opacity: 0, y: 18, blur: 9 },
+      to: { opacity: 1, y: 0, blur: 0 },
+      reset: true,
+      config: config.gentle,
+      immediate: reducedMotion,
+    }),
+    [pathname, reducedMotion],
+  );
   const animatedStyle = useMemo(
     () => ({
       opacity: style.opacity,

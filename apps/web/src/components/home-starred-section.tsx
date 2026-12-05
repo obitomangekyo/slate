@@ -62,7 +62,7 @@ export function HomeStarredSection() {
   return (
     <section
       aria-labelledby="starred-heading"
-      className="border-line/80 bg-paper-raised/80 rounded-2xl border p-4 shadow-sm sm:p-5"
+      className="border-line/80 bg-paper-raised/80 rounded-sm border p-4 shadow-sm sm:p-5"
     >
       <div className="mb-3">
         <p className="text-mineral mb-1 text-[0.65rem] font-semibold tracking-[0.18em] uppercase">
