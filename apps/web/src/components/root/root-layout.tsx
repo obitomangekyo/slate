@@ -47,7 +47,7 @@ function RootCrashFallback() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(#b6ad99_0.7px,transparent_0.7px)] bg-size-[20px_20px] opacity-35"
       />
-      <section className="border-line bg-paper-raised relative w-full max-w-2xl overflow-hidden rounded-3xl border p-7 shadow-[0_30px_90px_-50px_rgba(24,38,43,0.45)] sm:p-10">
+      <section className="border-line bg-paper-raised relative w-full max-w-2xl overflow-hidden rounded-sm border p-7 shadow-[0_30px_90px_-50px_rgba(24,38,43,0.45)] sm:p-10">
         <SlateAppIcon aria-hidden="true" className="mb-7 size-14" />
         <p className="text-mineral text-xs font-semibold tracking-[0.16em] uppercase">
           A momentary pause

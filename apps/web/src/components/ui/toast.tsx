@@ -32,7 +32,7 @@ function ToastList() {
         className="group border-line bg-paper-raised text-ink data-[type=error]:border-clay/50 data-[type=error]:bg-paper-raised relative flex items-start gap-2.5 rounded-sm border px-3.5 py-3 text-sm transition-all data-ending-style:translate-y-2 data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0"
       >
         {isError ? (
-          <WarningCircle className="text-clay mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
+          <WarningCircle className="text-clay-dark mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
         ) : isSuccess ? (
           <CheckCircle className="text-mineral mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
         ) : (

@@ -5,8 +5,8 @@ export function getContext() {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 60 * 1000,
-        gcTime: 1000 * 60 * 5,
+        staleTime: 60 * 1_000,
+        gcTime: 1_000 * 60 * 5,
         retry: 1,
         refetchOnWindowFocus: false,
         refetchOnMount: false,

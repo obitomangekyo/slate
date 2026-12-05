@@ -1,29 +1,42 @@
 import { type CanvasNode, MIN_NOTE_DIMENSIONS, NODE_TONES, type NodeTone } from "@slate/shared";
 import { cn } from "cn";
 import parse from "html-react-parser";
-import { Trash } from "iconoir-react";
+import { DotsGrid3x3, Minus, Plus, Trash } from "iconoir-react";
 import {
   type ComponentProps,
   type KeyboardEvent,
+  lazy,
   type MouseEvent,
   memo,
   type PointerEvent,
   type ReactElement,
   type RefObject,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
   useRef,
 } from "react";
+import { Button } from "#/components/ui/button";
 import { ButtonGroup } from "#/components/ui/button-group";
+import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
-import { RichTextEditor } from "#/features/board/note/rich-text-editor";
-import { sanitizeNoteContent } from "#/features/board/note-content";
+import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/board/note-content";
 import { useBoardStore } from "#/features/board/useBoardStore";
 import { boardSocket } from "#/lib/board-socket";
 
+const RichTextEditor = lazy(() =>
+  import("#/features/board/note/rich-text-editor").then((module) => ({
+    default: module.RichTextEditor,
+  })),
+);
+
 type TooltipRender = Exclude<
   NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
+  ReactElement
+>;
+type PopoverRender = Exclude<
+  NonNullable<ComponentProps<typeof PopoverTrigger>["render"]>,
   ReactElement
 >;
 
@@ -40,6 +53,19 @@ const TONE_SWATCH_STYLES: Record<NodeTone, string> = {
   clay: "bg-clay border-ink/25",
   citron: "bg-citron border-ink/25",
 };
+
+const renderResizeOptionsTrigger: PopoverRender = (props) => (
+  <Button
+    {...props}
+    type="button"
+    size="icon-lg"
+    variant="ghost"
+    className="size-11"
+    aria-label="Resize options"
+  >
+    <DotsGrid3x3 aria-hidden="true" />
+  </Button>
+);
 
 interface NoteProps {
   nodeId: string;
@@ -75,6 +101,7 @@ const NoteCard = memo(function NoteCard({
   const isEditing = useBoardStore((state) => state.editingNodeId === nodeId);
   const selectNode = useBoardStore((state) => state.selectNode);
   const setEditingNode = useBoardStore((state) => state.setEditingNode);
+  const setActiveTool = useBoardStore((state) => state.setActiveTool);
   const moveNode = useBoardStore((state) => state.moveNode);
   const resizeNode = useBoardStore((state) => state.resizeNode);
   const updateNodeContent = useBoardStore((state) => state.updateNodeContent);
@@ -159,7 +186,7 @@ const NoteCard = memo(function NoteCard({
       if (previousFrameAt !== null && (velocityX !== 0 || velocityY !== 0)) {
         // A pointer held near an edge keeps panning the board. Then put the
         // card back under that pointer so the drag feels connected.
-        const elapsedSeconds = Math.min((timestamp - previousFrameAt) / 1000, 0.05);
+        const elapsedSeconds = Math.min((timestamp - previousFrameAt) / 1_000, 0.05);
         panCameraByScreenDistance(velocityX * elapsedSeconds, velocityY * elapsedSeconds);
       }
       // Use one animation frame for the card move. Fast mouse events can arrive
@@ -316,24 +343,60 @@ const NoteCard = memo(function NoteCard({
     },
     [emitPreview, flushPendingChanges, node.id],
   );
+  const resizeBy = useCallback(
+    (delta: { width?: number; height?: number }) => {
+      const currentNode = useBoardStore.getState().nodes[node.id];
+      if (!currentNode || !canEdit) return;
+      const dimensions = {
+        width: Math.max(
+          MIN_NOTE_DIMENSIONS.width,
+          currentNode.dimensions.width + (delta.width ?? 0),
+        ),
+        height: Math.max(
+          MIN_NOTE_DIMENSIONS.height,
+          currentNode.dimensions.height + (delta.height ?? 0),
+        ),
+      };
+      resizeNode(node.id, dimensions);
+      emitPreview({ dimensions }, true);
+      void flushPendingChanges();
+    },
+    [canEdit, emitPreview, flushPendingChanges, node.id, resizeNode],
+  );
+  const handleResizeKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      const step = event.shiftKey ? 8 : 24;
+      const delta = {
+        ArrowLeft: { width: -step },
+        ArrowRight: { width: step },
+        ArrowUp: { height: step },
+        ArrowDown: { height: -step },
+      }[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      event.stopPropagation();
+      resizeBy(delta);
+    },
+    [resizeBy],
+  );
   const renderResizeHandle: TooltipRender = useCallback(
     (props) => (
       <button
         {...props}
         type="button"
         aria-label="Resize note"
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
         onPointerDown={handleResizePointerDown}
         onPointerMove={handleResizePointerMove}
         onPointerUp={handleResizePointerEnd}
         onPointerCancel={handleResizePointerEnd}
-        className="border-line bg-paper-raised text-muted hover:text-ink z-20 col-start-1 row-start-1 mr-1.5 mb-1.5 grid size-5 cursor-nwse-resize touch-none place-items-center self-end justify-self-end rounded-xs border shadow-sm"
+        onKeyDown={handleResizeKeyDown}
+        className="border-line bg-paper-raised text-muted hover:text-ink focus-visible:outline-mineral z-20 col-start-1 row-start-1 mr-1.5 mb-1.5 grid size-11 cursor-nwse-resize touch-none place-items-center self-end justify-self-end rounded-xs border shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        <span aria-hidden="true" className="text-[10px] leading-none">
-          ⠿
-        </span>
+        <DotsGrid3x3 aria-hidden="true" className="text-[10px] leading-none" />
       </button>
     ),
-    [handleResizePointerDown, handleResizePointerEnd, handleResizePointerMove],
+    [handleResizeKeyDown, handleResizePointerDown, handleResizePointerEnd, handleResizePointerMove],
   );
 
   const handleDoubleClick = useCallback(
@@ -349,7 +412,10 @@ const NoteCard = memo(function NoteCard({
     (content: string) => updateNodeContent(node.id, content),
     [node.id, updateNodeContent],
   );
-  const handleEditorBlur = useCallback(() => setEditingNode(null), [setEditingNode]);
+  const handleEditorBlur = useCallback(() => {
+    if (useBoardStore.getState().editingNodeId === node.id) setEditingNode(null);
+  }, [node.id, setEditingNode]);
+  const handleEditorEscape = useCallback(() => setActiveTool("select"), [setActiveTool]);
   const sanitizedContent = useMemo(() => sanitizeNoteContent(node.content), [node.content]);
   const isContentEmpty = sanitizedContent.replace(/<[^>]*>/g, "").trim().length === 0;
   const style = useMemo(
@@ -399,22 +465,26 @@ const NoteCard = memo(function NoteCard({
         <NoteToolbar
           nodeId={node.id}
           tone={node.tone}
+          onResizeBy={resizeBy}
           className="z-30 col-start-1 row-start-1 -translate-y-full self-start"
         />
       )}
 
       {isEditing ? (
         <div className="z-10 col-start-1 row-start-1">
-          <RichTextEditor
-            content={node.content}
-            onChange={handleContentChange}
-            onBlur={handleEditorBlur}
-          />
+          <Suspense fallback={null}>
+            <RichTextEditor
+              content={node.content}
+              onChange={handleContentChange}
+              onBlur={handleEditorBlur}
+              onEscape={handleEditorEscape}
+            />
+          </Suspense>
         </div>
       ) : (
-        <div className="text-ink pointer-events-none z-10 col-start-1 row-start-1 p-3.5 text-sm/relaxed whitespace-pre-wrap">
+        <div className="text-ink pointer-events-none z-10 col-start-1 row-start-1 p-3.5 text-sm/relaxed">
           {isContentEmpty ? (
-            <span className="text-muted-ink/65">Double-click to write...</span>
+            <span className="text-muted">Double-click to write...</span>
           ) : (
             <SanitizedNoteContent content={sanitizedContent} />
           )}
@@ -423,7 +493,7 @@ const NoteCard = memo(function NoteCard({
       {canEdit && isSelected && !isEditing && (
         <Tooltip>
           <TooltipTrigger render={renderResizeHandle} />
-          <TooltipContent>Drag to resize note</TooltipContent>
+          <TooltipContent>Drag or use the arrow keys to resize the note.</TooltipContent>
         </Tooltip>
       )}
     </article>
@@ -452,13 +522,20 @@ function edgePanVelocity(position: number, start: number, end: number): number {
 function NoteToolbar({
   nodeId,
   tone,
+  onResizeBy,
   className,
 }: {
   nodeId: string;
   tone: NodeTone;
+  onResizeBy: (delta: { width?: number; height?: number }) => void;
   className: string;
 }) {
   const isSelected = useBoardStore((state) => state.selectedNodeId === nodeId);
+  const handleDecreaseSize = useCallback(
+    () => onResizeBy({ width: -24, height: -24 }),
+    [onResizeBy],
+  );
+  const handleIncreaseSize = useCallback(() => onResizeBy({ width: 24, height: 24 }), [onResizeBy]);
   const updateNodeTone = useBoardStore((state) => state.updateNodeTone);
   const requestDeleteNode = useBoardStore((state) => state.requestDeleteNode);
   const stopPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
@@ -488,12 +565,37 @@ function NoteToolbar({
           />
         ))}
       </ButtonGroup>
+      <Popover>
+        <PopoverTrigger render={renderResizeOptionsTrigger} />
+        <PopoverContent side="top" align="start" className="w-auto flex-row gap-1 p-1.5">
+          <Button
+            type="button"
+            size="icon-lg"
+            variant="ghost"
+            className="size-11"
+            aria-label="Decrease note width and height"
+            onClick={handleDecreaseSize}
+          >
+            <Minus aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="icon-lg"
+            variant="ghost"
+            className="size-11"
+            aria-label="Increase note width and height"
+            onClick={handleIncreaseSize}
+          >
+            <Plus aria-hidden="true" />
+          </Button>
+        </PopoverContent>
+      </Popover>
       <span aria-hidden="true" className="bg-line mx-0.5 h-3.5 w-px" />
       <button
         type="button"
         aria-label="Delete note"
         onClick={handleDelete}
-        className="text-muted-ink hover:bg-clay/15 hover:text-clay cursor-pointer rounded-xs p-0.5 transition-colors"
+        className="text-muted hover:bg-clay/15 hover:text-clay-dark focus-visible:outline-mineral grid size-11 cursor-pointer place-items-center rounded-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1"
       >
         <Trash className="size-3.5" strokeWidth={1.75} />
       </button>
@@ -521,19 +623,22 @@ function ToneButton({
       aria-pressed={selected}
       onClick={handleClick}
       className={cn(
-        "size-4 cursor-pointer rounded-xs border transition-transform hover:scale-110",
-        TONE_SWATCH_STYLES[tone],
-        selected && "ring-ink ring-offset-paper-raised ring-1 ring-offset-1",
+        "focus-visible:outline-mineral grid size-11 cursor-pointer place-items-center rounded-xs focus-visible:outline-2 focus-visible:outline-offset-1",
       )}
-    />
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-4 rounded-xs border transition-transform",
+          TONE_SWATCH_STYLES[tone],
+          selected && "ring-ink ring-offset-paper-raised ring-1 ring-offset-1",
+        )}
+      />
+    </button>
   );
 }
 
 function SanitizedNoteContent({ content }: { content: string }) {
   const parsedContent = useMemo(() => parse(content), [content]);
-  return (
-    <div className="[&_blockquote]:border-line [&_pre]:bg-ink/5 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_em]:italic [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-xs [&_pre]:p-2 [&_s]:line-through [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5">
-      {parsedContent}
-    </div>
-  );
+  return <div className={NOTE_CONTENT_CLASS_NAME}>{parsedContent}</div>;
 }

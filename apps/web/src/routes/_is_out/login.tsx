@@ -8,6 +8,7 @@ import { useCallback, useState } from "react";
 import { Controller, type ControllerProps, useForm } from "react-hook-form";
 import { z } from "zod";
 import { AuthFormTransition } from "#/components/auth/auth-form-transition";
+import { AuthPending } from "#/components/auth/auth-pending";
 import { PasswordInput } from "#/components/auth/password-input";
 import { Alert, AlertDescription } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -33,6 +34,9 @@ const loginSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/_is_out/login")({
+  pendingMs: 0,
+  pendingMinMs: 250,
+  pendingComponent: () => <AuthPending mode="login" />,
   head: () => ({ meta: [{ title: "Log in · Slate" }] }),
   validateSearch: loginSearchSchema,
   beforeLoad: async ({ context }) => {

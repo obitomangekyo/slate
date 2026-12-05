@@ -39,7 +39,7 @@ export function BoardActivityPopover({ slateId }: { slateId: string }) {
   const { fetchNextPage, hasNextPage, isFetchingNextPage, refetch } = activityQuery;
   const historyTrigger = useMemo(
     () => (
-      <Button size="sm" variant="ghost" aria-label="Board activity">
+      <Button size="sm" variant="ghost" aria-label="Board activity" className="rounded-[inherit]">
         History
       </Button>
     ),

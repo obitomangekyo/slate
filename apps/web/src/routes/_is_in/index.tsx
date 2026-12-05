@@ -1,5 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useHotkeys } from "@tanstack/react-hotkeys";
 import { useDebouncedCallback } from "@tanstack/react-pacer";
 import { createFileRoute } from "@tanstack/react-router";
 import { NavArrowDown, Plus, Search } from "iconoir-react";
@@ -28,6 +27,7 @@ import {
   EmptyTitle,
 } from "#/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "#/components/ui/input-group";
+import { Kbd, KbdGroup } from "#/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "#/components/ui/popover";
 import {
   Select,
@@ -38,9 +38,11 @@ import {
 } from "#/components/ui/select";
 import { WorkspaceHeader } from "#/components/workspace-header";
 import { useSlatesPresence } from "#/features/board/useSlatesPresence";
+import { useKeyboardSequence } from "#/hooks/use-keyboard-sequence";
+import type { SlatePresence } from "#/lib/board-socket";
 import { useCreateSlateMutation, useSlatePagesQuery } from "#/lib/slates";
 
-const EMPTY_ACTIVE_USERS: { userId: string; name: string }[] = [];
+const EMPTY_PRESENCE_USERS: SlatePresence["users"] = [];
 
 export const Route = createFileRoute("/_is_in/")({
   head: () => ({ meta: [{ title: "Home · Slate" }] }),
@@ -117,21 +119,9 @@ function RouteComponent() {
   }, [end?.isIntersecting, fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   // Leave browser shortcuts alone while someone is typing in a field.
-  useHotkeys([
-    {
-      hotkey: "Mod+N",
-      callback: (event) => {
-        const target = event.target;
-        if (
-          target instanceof HTMLElement &&
-          (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
-        )
-          return;
-        event.preventDefault();
-        if (!createSlate.isPending) create();
-      },
-    },
-  ]);
+  useKeyboardSequence("S", () => {
+    if (!createSlate.isPending) create();
+  });
 
   return (
     <>
@@ -146,7 +136,7 @@ function RouteComponent() {
           className="pointer-events-none absolute -top-40 -right-36 size-128 rounded-full bg-[radial-gradient(circle,rgb(210_210_122/24%),transparent_68%)]"
         />
         <div className="relative container mx-auto w-11/12 space-y-8 py-7 md:space-y-10 md:py-10">
-          <section className="bg-mineral-dark text-paper-raised relative isolate overflow-hidden rounded-2xl shadow-[0_24px_70px_-38px_rgba(24,38,43,0.65)] sm:rounded-3xl">
+          <section className="bg-mineral-dark text-paper-raised relative isolate overflow-hidden rounded-sm shadow-[0_24px_70px_-38px_rgba(24,38,43,0.65)]">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_78%_45%,rgb(210_210_122/18%),transparent_42%),linear-gradient(115deg,transparent_42%,rgb(24_38_43/18%))]"
@@ -174,9 +164,15 @@ function RouteComponent() {
                     <Plus aria-hidden="true" />
                     {createSlate.isPending ? "Creating your slate..." : "Create a slate"}
                   </Button>
-                  <span className="text-paper-raised/55 text-xs">
-                    Quick create{" "}
-                    <kbd className="text-paper-raised/85 ml-1 font-medium">Ctrl / Cmd + N</kbd>
+                  <span className="text-paper-raised/85 flex items-center gap-2 text-xs">
+                    Quick create
+                    <KbdGroup className="text-paper-raised/85">
+                      <Kbd variant="inverse">Ctrl/Cmd</Kbd>
+                      <span aria-hidden="true">+</span>
+                      <Kbd variant="inverse">Alt/Option</Kbd>
+                      <span aria-hidden="true">+</span>
+                      <Kbd variant="inverse">S</Kbd>
+                    </KbdGroup>
                   </span>
                 </div>
               </div>
@@ -185,12 +181,12 @@ function RouteComponent() {
                 <div className="border-paper-raised/15 absolute top-1/2 left-1/2 size-64 -translate-x-1/2 -translate-y-1/2 rounded-full border" />
                 <div className="border-paper-raised/10 absolute top-1/2 left-1/2 size-80 -translate-x-1/2 -translate-y-1/2 rounded-full border" />
                 <div className="bg-paper-raised/25 absolute top-1/2 left-1/2 h-px w-72 -translate-x-1/2 -translate-y-1/2 rotate-[-24deg]" />
-                <div className="bg-citron text-ink shadow-ink/20 absolute top-5 left-[16%] w-40 -rotate-6 rounded-xl p-4 shadow-xl">
+                <div className="bg-citron text-ink shadow-ink/20 absolute top-5 left-[16%] w-40 -rotate-6 rounded-sm p-4 shadow-xl">
                   <span className="bg-ink/25 mb-3 block size-2 rounded-full" />
                   <span className="bg-ink/65 block h-2 w-24 rounded-full" />
                   <span className="bg-ink/30 mt-2 block h-1.5 w-16 rounded-full" />
                 </div>
-                <div className="bg-paper-raised text-ink shadow-ink/20 absolute top-14 right-[10%] w-44 rotate-3 rounded-xl p-4 shadow-xl">
+                <div className="bg-paper-raised text-ink shadow-ink/20 absolute top-14 right-[10%] w-44 rotate-3 rounded-sm p-4 shadow-xl">
                   <span className="text-mineral mb-2 block text-[0.6rem] font-semibold tracking-[0.16em] uppercase">
                     A new connection
                   </span>
@@ -198,7 +194,7 @@ function RouteComponent() {
                   <span className="bg-ink/20 mt-2 block h-1.5 w-20 rounded-full" />
                   <span className="bg-ink/20 mt-1.5 block h-1.5 w-24 rounded-full" />
                 </div>
-                <div className="bg-clay shadow-ink/20 absolute right-[22%] bottom-3 w-36 -rotate-3 rounded-xl p-4 shadow-xl">
+                <div className="bg-clay shadow-ink/20 absolute right-[22%] bottom-3 w-36 -rotate-3 rounded-sm p-4 shadow-xl">
                   <span className="bg-ink/25 mb-3 block size-2 rounded-full" />
                   <span className="bg-ink/65 block h-2 w-20 rounded-full" />
                   <span className="bg-ink/35 mt-2 block h-1.5 w-14 rounded-full" />
@@ -221,7 +217,7 @@ function RouteComponent() {
               </div>
             </div>
 
-            <div className="border-line/80 bg-paper-raised/80 mb-5 flex flex-wrap gap-3 rounded-xl border p-3 shadow-sm">
+            <div className="border-line/80 bg-paper-raised/80 mb-5 flex flex-wrap gap-3 rounded-sm border p-3 shadow-sm">
               <InputGroup className="min-w-56 flex-1">
                 <InputGroupAddon>
                   <Search aria-hidden="true" />
@@ -281,7 +277,7 @@ function RouteComponent() {
                     <RecentSlateCard
                       key={slate.id}
                       slate={slate}
-                      activeUsers={presenceBySlate[slate.id] ?? EMPTY_ACTIVE_USERS}
+                      presenceUsers={presenceBySlate[slate.id] ?? EMPTY_PRESENCE_USERS}
                     />
                   ))}
                 </div>

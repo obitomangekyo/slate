@@ -21,6 +21,7 @@ import {
   useCallback,
 } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { NOTE_CONTENT_CLASS_NAME } from "#/features/board/note-content";
 
 type TooltipRender = Exclude<
   NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
@@ -39,9 +40,10 @@ interface RichTextEditorProps {
   content: string;
   onChange: (content: string) => void;
   onBlur: () => void;
+  onEscape: () => void;
 }
 
-export function RichTextEditor({ content, onChange, onBlur }: RichTextEditorProps) {
+export function RichTextEditor({ content, onChange, onBlur, onEscape }: RichTextEditorProps) {
   const handleUpdate = useCallback(
     // The store sanitizes this HTML before keeping or displaying it.
     ({ editor }: { editor: { getHTML: () => string } }) => onChange(editor.getHTML()),
@@ -61,10 +63,18 @@ export function RichTextEditor({ content, onChange, onBlur }: RichTextEditorProp
     onUpdate: handleUpdate,
     onBlur: handleBlur,
     editorProps: {
+      handleKeyDown: (_view, event) => {
+        if (event.key !== "Escape") return false;
+        event.preventDefault();
+        onEscape();
+        return true;
+      },
       attributes: {
         "aria-label": "Note content",
-        class:
-          "note-rich-text-editor min-h-36 w-full select-text px-4 pt-16 pb-10 text-sm/relaxed text-ink outline-none [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-2 [&_blockquote]:border-line [&_blockquote]:pl-3 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-ink/5 [&_pre]:p-3",
+        class: cn(
+          "note-rich-text-editor text-ink min-h-36 w-full px-4 pt-16 pb-10 text-sm/relaxed outline-none select-text",
+          NOTE_CONTENT_CLASS_NAME,
+        ),
       },
     },
   });
@@ -177,7 +187,7 @@ export function RichTextEditor({ content, onChange, onBlur }: RichTextEditorProp
         </div>
       </div>
 
-      <span className="border-line bg-paper-raised text-muted-ink z-20 col-start-1 row-start-1 mr-2 mb-2 flex h-fit items-center gap-1.5 self-end justify-self-end rounded-full border px-2.5 py-1 text-[10px] tabular-nums shadow-sm">
+      <span className="border-line bg-paper-raised text-muted z-20 col-start-1 row-start-1 mr-2 mb-2 flex h-fit items-center gap-1.5 self-end justify-self-end rounded-full border px-2.5 py-1 text-[10px] tabular-nums shadow-sm">
         <span aria-hidden="true" className="bg-mineral size-1.5 rounded-full" />
         {characterCount.toLocaleString()} / {MAX_NOTE_TEXT_LENGTH.toLocaleString()}
       </span>
@@ -214,7 +224,7 @@ function EditorToolButton({
           "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-sm transition-colors [&_svg]:size-4",
           active
             ? "bg-mineral/15 text-mineral-dark"
-            : "text-muted-ink hover:bg-paper-raised hover:text-ink",
+            : "text-muted hover:bg-paper-raised hover:text-ink",
           disabled && "cursor-not-allowed opacity-35",
         )}
       >

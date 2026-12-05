@@ -126,8 +126,7 @@ Lefthook also runs commit-message checks, staged-file formatting/linting, and pr
 
 - Browser variables begin with `VITE_*` and are intentionally public.
 - API secrets belong in `.env` locally or GitHub Environment secrets during deployment.
-- The API deployment reads the `NODE_ENV` secret from each GitHub Environment (`development`, `staging`, or `production`); it is not baked into the Docker image.
-- Manual API deploys must pass the selected tier with `flyctl deploy --env "NODE_ENV=..."`; Fly does not infer a deployment tier from the app name or read the local `.env`.
+- Manual API deploys must pass the selected tier with `flyctl deploy`; Fly does not infer a deployment tier from the app name or read the local `.env`.
 - `VITE_API_URL` must be the API origin; Nginx uses it as the proxy upstream. `WEB_APP_URL` and `GOOGLE_REDIRECT_URI` must use the web origin, with the OAuth callback at `/api/auth/google/callback`.
 - GitHub Actions deploys tested revisions from `dev` and `staging` to separate Fly.io web and API apps.
 - Production deployment is manually triggered from Actions and promotes the latest successful staging commit after CI passes and the commit is merged into `main`.
@@ -142,7 +141,7 @@ succeeded for that exact staging commit, and the staged commit is included in `m
 then imports the production API settings into Fly and deploys the API followed by the web
 app from that same commit.
 
-Configure the `production` GitHub Environment with the `NODE_ENV` secret set to `production` and its own `FLY_WEB_APP`, `FLY_API_APP`,
+Configure the `production` GitHub Environment with its own `FLY_WEB_APP`, `FLY_API_APP`,
 `VITE_API_URL`, `WEB_APP_URL`, and `GOOGLE_REDIRECT_URI` variables, plus the Fly deploy
 tokens and API runtime secrets listed in [`apps/api/.env.example`](apps/api/.env.example). Optional Sentry
 variables can be omitted. Add required reviewers to the GitHub Environment if production

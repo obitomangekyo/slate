@@ -1,5 +1,6 @@
 import type { SlateSummary } from "@slate/shared";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { formatDistanceToNow } from "date-fns";
 import parse from "html-react-parser";
 import { NavArrowRight, Star } from "iconoir-react";
@@ -10,7 +11,7 @@ import { Avatar, AvatarBadge, AvatarGroup, AvatarGroupCount } from "#/components
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
-import { sanitizeNoteContent } from "#/features/board/note-content";
+import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/board/note-content";
 import type { SlatePresence } from "#/lib/board-socket";
 import { useToggleStarredMutation } from "#/lib/slates";
 
@@ -51,8 +52,6 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
         marginTop: -boardBounds.height / 2,
         transform: `scale(${Math.max(0, scale)})`,
         transformOrigin: "center",
-        backgroundImage: "radial-gradient(circle, var(--color-line) 1px, transparent 1.1px)",
-        backgroundSize: "24px 24px",
       }) satisfies CSSProperties,
     [boardBounds.height, boardBounds.width, scale],
   );
@@ -60,7 +59,7 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
   return (
     <figure
       ref={previewRef}
-      aria-label={`Canvas preview with ${slate.previewNodes.length} visible notes`}
+      aria-label={`Canvas preview with ${slate.previewNodes.length} visible ${slate.previewNodes.length === 1 ? "note" : "notes"}`}
       className="bg-paper border-line relative h-36 overflow-hidden rounded-t-[inherit] border-b"
     >
       {slate.previewNodes.length ? (
@@ -77,7 +76,7 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
         </div>
       )}
       <span className="bg-paper-raised/90 text-muted absolute right-3 bottom-2 rounded-xs px-2 py-1 text-[10px]">
-        {slate.nodeCount} items
+        {slate.nodeCount} {slate.nodeCount === 1 ? "item" : "items"}
       </span>
     </figure>
   );
@@ -113,7 +112,7 @@ function SlatePreviewNote({
       className={`absolute box-border overflow-hidden rounded-sm border p-3.5 text-sm/relaxed shadow-sm ${NOTE_PREVIEW_TONES[node.tone]}`}
       style={style}
     >
-      <div className="[&_blockquote]:border-line [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_em]:italic [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_pre]:overflow-hidden [&_strong]:font-bold [&_ul]:list-disc [&_ul]:pl-5">
+      <div className={cn("note-content--preview", NOTE_CONTENT_CLASS_NAME)}>
         {node.content.trim() ? parse(content) : null}
       </div>
     </div>
@@ -145,13 +144,15 @@ type TooltipRender = Exclude<
 
 function SlatePresenceAvatars({ users }: { users: SlatePresence["users"] }) {
   const visibleUsers = useMemo(() => users.slice(0, 4), [users]);
-  const names = users.map((user) => user.name).join(", ");
+  const activeCount = users.filter((user) => user.status === "active").length;
+  const awayCount = users.length - activeCount;
+  const roster = users.map((user) => `${user.name} (${user.status})`).join(", ");
   const renderTrigger: TooltipRender = useCallback(
     (props) => (
       <button
         {...props}
         type="button"
-        aria-label={`${users.length} people currently in this slate: ${names}`}
+        aria-label={`${users.length} people in this slate: ${roster}`}
         className="text-muted hover:text-ink focus-visible:outline-mineral flex items-center gap-2 rounded-xs text-xs focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <AvatarGroup>
@@ -160,7 +161,9 @@ function SlatePresenceAvatars({ users }: { users: SlatePresence["users"] }) {
               <span className="bg-paper text-ink flex size-full items-center justify-center rounded-full text-[9px] font-medium">
                 {getInitials(user.name)}
               </span>
-              <AvatarBadge className="ring-paper-raised size-1.5 bg-emerald-500" />
+              <AvatarBadge
+                className={`ring-paper-raised size-1.5 ${user.status === "away" ? "bg-muted" : "bg-mineral"}`}
+              />
             </Avatar>
           ))}
           {users.length > visibleUsers.length ? (
@@ -169,18 +172,30 @@ function SlatePresenceAvatars({ users }: { users: SlatePresence["users"] }) {
             </AvatarGroupCount>
           ) : null}
         </AvatarGroup>
-        <span>Here now</span>
+        <span>
+          {activeCount > 0
+            ? awayCount > 0
+              ? `Here now · ${awayCount} away`
+              : "Here now"
+            : `${awayCount} away`}
+        </span>
       </button>
     ),
-    [names, users, visibleUsers],
+    [activeCount, awayCount, roster, users.length, visibleUsers],
   );
 
   return (
     <Tooltip>
       <TooltipTrigger render={renderTrigger} />
       <TooltipContent>
-        <p className="font-medium">Currently in this slate</p>
-        <p>{names}</p>
+        <p className="font-medium">In this slate</p>
+        <ul>
+          {users.map((user) => (
+            <li key={user.userId}>
+              {user.name} · {user.status}
+            </li>
+          ))}
+        </ul>
       </TooltipContent>
     </Tooltip>
   );
@@ -188,20 +203,20 @@ function SlatePresenceAvatars({ users }: { users: SlatePresence["users"] }) {
 
 export function RecentSlateCard({
   slate,
-  activeUsers = EMPTY_PRESENCE,
+  presenceUsers = EMPTY_PRESENCE,
 }: {
   slate: SlateSummary;
-  activeUsers?: SlatePresence["users"];
+  presenceUsers?: SlatePresence["users"];
 }) {
   const starMutation = useToggleStarredMutation();
   const slateRouteParams = useMemo(() => ({ slateId: slate.id }), [slate.id]);
   const toggleStar = useCallback(
-    async () => await starMutation.mutateAsync({ slateId: slate.id, starred: !slate.starred }),
+    () => starMutation.mutate({ slateId: slate.id, starred: !slate.starred }),
     [slate.id, slate.starred, starMutation],
   );
 
   return (
-    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-60 flex-col rounded-xl border shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
+    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-60 flex-col rounded-sm border shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
       <Link
         to="/s/$slateId"
         params={slateRouteParams}
@@ -224,9 +239,9 @@ export function RecentSlateCard({
           />
         </div>
       </Link>
-      {activeUsers.length > 0 ? (
+      {presenceUsers.length > 0 ? (
         <div className="border-line flex justify-end border-t px-3 py-2">
-          <SlatePresenceAvatars users={activeUsers} />
+          <SlatePresenceAvatars users={presenceUsers} />
         </div>
       ) : null}
       <Button
@@ -239,7 +254,7 @@ export function RecentSlateCard({
         onClick={toggleStar}
         className="bg-paper-raised/95 absolute top-2 right-2 rounded-full shadow-sm"
       >
-        <Star className={slate.starred ? "fill-citron text-citron" : ""} />
+        <Star className={cn({ "fill-citron text-citron-dark": slate.starred })} />
       </Button>
     </article>
   );
@@ -250,7 +265,7 @@ export function RecentSlateCardSkeleton() {
   return (
     <article
       aria-hidden="true"
-      className="border-line bg-paper-raised flex min-h-60 flex-col rounded-xl border"
+      className="border-line bg-paper-raised flex min-h-60 flex-col rounded-sm border"
     >
       <div className="bg-paper border-line relative h-36 overflow-hidden rounded-t-[inherit] border-b">
         <Skeleton className="absolute top-5 left-[12%] h-7 w-20 -rotate-2 rounded-xs" />

@@ -3,7 +3,7 @@ import { env } from "#/env";
 export const SEO = {
   siteName: "Slate",
   siteUrl: env.VITE_SITE_URL?.replace(/\/$/, ""),
-  title: "Slate — Retrospectives that move teams forward",
+  title: "Slate: Retrospectives that move teams forward",
   description:
     "A real-time workspace for engineering teams to map the work, make sense of it together, and turn honest retrospectives into clear next steps.",
   themeColor: "#18262b",

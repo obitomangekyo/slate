@@ -15,7 +15,7 @@ const REFRESH_SECRET = new TextEncoder().encode(env.JWT_REFRESH_SECRET);
 export const ACCESS_COOKIE_NAME = "slate_access";
 export const REFRESH_COOKIE_NAME = "slate_refresh";
 
-const isProd = env.NODE_ENV === "production";
+const isProd = process.env.NODE_ENV === "production";
 
 const BASE_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
@@ -102,14 +102,14 @@ export function setAuthCookies(res: Response, accessToken: string, refreshToken:
   res.cookie(ACCESS_COOKIE_NAME, accessToken, {
     ...BASE_COOKIE_OPTIONS,
     path: "/",
-    maxAge: 15 * 60 * 1000, // 15 minutes
+    maxAge: 15 * 60 * 1_000, // 15 minutes
   });
 
   // Send the longer-lived token only to auth routes, where refresh and logout use it.
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
     ...BASE_COOKIE_OPTIONS,
     path: "/api/auth", // Scoped so refresh token isn't sent on general API traffic
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    maxAge: 7 * 24 * 60 * 60 * 1_000, // 7 days
   });
 }
 

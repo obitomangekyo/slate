@@ -8,10 +8,12 @@ import { generateStructuredData, SEO } from "#/lib/seo";
 import appCss from "#/styles.css?url";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  // Keep the document shell, loading UI, and error screens consistent on every route.
+  // Keep the same page frame and recovery screens across the app.
   wrapInSuspense: true,
-  pendingMs: 200,
-  pendingMinMs: 350,
+  // Show loading feedback as soon as a route has to wait.
+  pendingMs: 0,
+  // Keep the loading screen visible long enough to notice it.
+  pendingMinMs: 300,
   pendingComponent: RootPending,
   errorComponent: RootError,
   notFoundComponent: RootNotFound,

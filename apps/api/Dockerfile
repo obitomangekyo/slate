@@ -14,4 +14,6 @@ RUN node_version="$(cat .node-version)" \
   && pnpm --filter @slate/shared build \
   && pnpm --filter @slate/api build
 
+ENV NODE_ENV=production
+
 CMD ["node", "apps/api/dist/index.js"]

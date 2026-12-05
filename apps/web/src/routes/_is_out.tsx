@@ -1,7 +1,7 @@
 import { animated, config, useSpring } from "@react-spring/web";
 import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type PointerEvent, useCallback, useEffect, useMemo } from "react";
+import { type PointerEvent, useCallback, useEffect, useMemo, useRef } from "react";
 import { useMeasure, useMedia } from "react-use";
 import SlateAppIcon from "#/assets/svgs/slate-app-icon.svg?react";
 
@@ -15,8 +15,9 @@ function RouteComponent() {
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)", true);
   const [contentRef, contentRect] = useMeasure<HTMLDivElement>();
   const [islandRef, islandRect] = useMeasure<HTMLDivElement>();
+  const isTrackingPausedRef = useRef(false);
 
-  const isWide = contentRect.width >= 1024;
+  const isWide = contentRect.width >= 1_024;
   const halfWidth = contentRect.width / 2;
   const left = isWide
     ? isRegister
@@ -31,19 +32,22 @@ function RouteComponent() {
     config: { ...config.gentle, mass: 1.15, tension: 150, friction: 25 },
     immediate: reducedMotion,
   }));
-  const [sceneStyle, sceneApi] = useSpring(() => ({
+  const [pointerStyle, pointerApi] = useSpring(() => ({
     x: 0,
     y: 0,
     config: { mass: 5, tension: 110, friction: 32 },
     immediate: reducedMotion,
   }));
-  // Keep the spring style objects stable so the animation library owns their updates.
-  const sceneAnimatedStyle = useMemo(
-    () => ({ x: sceneStyle.x.to((x) => x * 30), y: sceneStyle.y.to((y) => y * 22) }),
-    [sceneStyle.x, sceneStyle.y],
+  const mineralBlobStyle = useMemo(
+    () => ({ x: pointerStyle.x.to((x) => x * 24), y: pointerStyle.y.to((y) => y * 16) }),
+    [pointerStyle.x, pointerStyle.y],
+  );
+  const clayBlobStyle = useMemo(
+    () => ({ x: pointerStyle.x.to((x) => x * -12), y: pointerStyle.y.to((y) => y * 10) }),
+    [pointerStyle.x, pointerStyle.y],
   );
   const contentStyle = useMemo(
-    () => ({ minHeight: `max(calc(100svh - 7rem), ${islandRect.height + 32}px)` }),
+    () => ({ minHeight: `${islandRect.height + 32}px` }),
     [islandRect.height],
   );
   const islandAnimatedStyle = useMemo(
@@ -56,24 +60,32 @@ function RouteComponent() {
   }, [islandApi, left, reducedMotion, top]);
 
   useEffect(() => {
-    sceneApi.start({ x: 0, y: 0, immediate: reducedMotion });
-  }, [reducedMotion, sceneApi]);
+    pointerApi.start({ x: 0, y: 0, immediate: reducedMotion });
+  }, [pointerApi, reducedMotion]);
 
   const handlePointerMove = useCallback(
     (event: PointerEvent<HTMLElement>) => {
       if (reducedMotion) return;
+      if (event.target instanceof Element && event.target.closest(".auth-form-card")) {
+        if (!isTrackingPausedRef.current) pointerApi.start({ x: 0, y: 0 });
+        isTrackingPausedRef.current = true;
+        return;
+      }
+
+      isTrackingPausedRef.current = false;
       const bounds = event.currentTarget.getBoundingClientRect();
       const strength = event.pointerType === "touch" ? 0.45 : 1;
       const x = ((event.clientX - bounds.left) / bounds.width - 0.5) * 2 * strength;
       const y = ((event.clientY - bounds.top) / bounds.height - 0.5) * 2 * strength;
-      sceneApi.start({ x, y });
+      pointerApi.start({ x, y });
     },
-    [reducedMotion, sceneApi],
+    [pointerApi, reducedMotion],
   );
 
   const handlePointerLeave = useCallback(() => {
-    if (!reducedMotion) sceneApi.start({ x: 0, y: 0 });
-  }, [reducedMotion, sceneApi]);
+    isTrackingPausedRef.current = false;
+    if (!reducedMotion) pointerApi.start({ x: 0, y: 0 });
+  }, [pointerApi, reducedMotion]);
 
   return (
     <main
@@ -88,7 +100,10 @@ function RouteComponent() {
         </div>
       </header>
 
-      <animated.div className="auth-scene" aria-hidden="true" style={sceneAnimatedStyle} />
+      <div className="auth-scene" aria-hidden="true">
+        <animated.div className="auth-blob auth-blob--mineral" style={mineralBlobStyle} />
+        <animated.div className="auth-blob auth-blob--clay" style={clayBlobStyle} />
+      </div>
 
       <div
         ref={contentRef}

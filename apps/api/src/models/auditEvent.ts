@@ -10,6 +10,7 @@ export const AUDIT_ACTIONS = [
   "auth.session_refreshed",
   "auth.logout",
   "slate.invitations_sent",
+  "slate.collaborator_role_updated",
   "slate.invitation_accepted",
   "slate.access_denied",
   "slate.created",

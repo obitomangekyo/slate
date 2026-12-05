@@ -14,8 +14,10 @@ export interface BoardPreview {
 
 export interface SlatePresence {
   slateId: string;
-  users: Array<{ userId: string; name: string }>;
+  users: Array<{ userId: string; name: string; status: SlatePresenceStatus }>;
 }
+
+export type SlatePresenceStatus = "active" | "away";
 
 interface BoardClientEvents {
   "board:join": (slateId: string, acknowledge: (result: { ok: boolean }) => void) => void;
@@ -27,6 +29,7 @@ interface BoardClientEvents {
     acknowledge: (result: BoardHistoryAcknowledgement) => void,
   ) => void;
   "board:preview": (preview: BoardPreview) => void;
+  "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
 }
 
 interface BoardServerEvents {

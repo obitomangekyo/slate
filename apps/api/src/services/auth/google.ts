@@ -23,7 +23,7 @@ export async function authenticateGoogle(code: string, codeVerifier: string) {
       }),
       {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        timeout: 8000,
+        timeout: 8_000,
       },
     );
     idToken = data.id_token;

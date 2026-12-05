@@ -9,7 +9,7 @@ const alertVariants = cva(
       variant: {
         default: "border-line bg-paper-raised text-ink",
         destructive:
-          "border-clay/45 bg-clay/10 text-ink *:data-[slot=alert-description]:text-ink/85 *:[svg]:text-clay",
+          "border-clay/45 bg-clay/10 text-ink *:data-[slot=alert-description]:text-ink/85 *:[svg]:text-clay-dark",
       },
     },
     defaultVariants: {
