@@ -15,6 +15,21 @@ export default defineConfig(({ mode }) => {
   const apiOrigin = new URL(VITE_API_URL).origin;
 
   return {
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: "react-vendor",
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: { tsconfigPaths: true },
     server: {
       proxy: {

@@ -65,6 +65,8 @@ export {
   SlateMetaSchema,
   type SlateSummary,
   SlateSummarySchema,
+  type UpdateSlateCollaboratorRole,
+  UpdateSlateCollaboratorRoleSchema,
   type UpdateSlateInput,
   UpdateSlateInputSchema,
 } from "#/schemas";

@@ -86,7 +86,7 @@ export function useBoardPointerAndWheelControls({
       if (!previousPointerPosition) return;
 
       if (activePointerPositionsById.size === 1) {
-        // ONE POINTER DOWN (mouse drag or one finger): drag the board.
+        // One pointer down (mouse or finger) drags the board.
 
         // How far it travelled since the last movement event.
         const dragDeltaX = event.clientX - previousPointerPosition.x;
@@ -99,7 +99,7 @@ export function useBoardPointerAndWheelControls({
         shiftCameraByScreenDistance(dragDeltaX, dragDeltaY);
         redrawDotGridAndSyncItemsStage();
       } else if (activePointerPositionsById.size === 2) {
-        // TWO POINTERS DOWN (two fingers): drag AND pinch-zoom at the same time.
+        // Two fingers can drag the board and pinch-zoom at the same time.
 
         // Pull the notebook entries out as a list so we can find the other finger.
         const activePointerEntries = Array.from(activePointerPositionsById.entries());

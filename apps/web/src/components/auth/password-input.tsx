@@ -1,5 +1,6 @@
 import { Eye, EyeClosed, Lock } from "iconoir-react";
-import { type ComponentProps, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useCallback, useState } from "react";
+import { useTimeoutFn } from "react-use";
 import { PasswordStrengthRing } from "#/components/auth/password-strength-ring";
 import {
   InputGroup,
@@ -19,24 +20,20 @@ type Props = Omit<ComponentProps<"input">, "type"> & {
 function PasswordInput({ strengthScore, strengthLabel, ...inputProps }: Props) {
   // Keep visibility local to this field; never change the value sent to the form.
   const [isVisible, setIsVisible] = useState(false);
-  const timeout = useRef<number | undefined>(undefined);
+  const [, cancelHide, scheduleHide] = useTimeoutFn(() => setIsVisible(false), REVEAL_DURATION_MS);
   const hasStrength = strengthScore !== undefined;
   const visible = isVisible && !inputProps.disabled;
 
-  // Remove the timer if the field leaves the page before it hides itself.
-  useEffect(() => () => window.clearTimeout(timeout.current), []);
-
   const toggleVisibility = useCallback(() => {
-    // Clear an old timer before either hiding now or starting a fresh reveal period.
-    window.clearTimeout(timeout.current);
+    cancelHide();
     if (visible) {
       setIsVisible(false);
       return;
     }
 
     setIsVisible(true);
-    timeout.current = window.setTimeout(() => setIsVisible(false), REVEAL_DURATION_MS);
-  }, [visible]);
+    scheduleHide();
+  }, [cancelHide, scheduleHide, visible]);
 
   return (
     <InputGroup>

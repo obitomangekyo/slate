@@ -52,7 +52,7 @@ function FieldGroup({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-const fieldVariants = cva("group/field data-[invalid=true]:text-clay flex w-full gap-1.5", {
+const fieldVariants = cva("group/field data-[invalid=true]:text-clay-dark flex w-full gap-1.5", {
   variants: {
     orientation: {
       vertical: "flex-col *:w-full [&>.sr-only]:w-auto",
@@ -211,7 +211,7 @@ function FieldError({
     <div
       role="alert"
       data-slot="field-error"
-      className={cn("text-clay text-xs font-normal", className)}
+      className={cn("text-clay-dark text-xs font-normal", className)}
       {...props}
     >
       {content}

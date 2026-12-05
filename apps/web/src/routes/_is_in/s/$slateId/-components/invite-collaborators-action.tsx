@@ -70,15 +70,22 @@ const renderRolePopoverTrigger: TooltipRender = (props) => (
   <PopoverTrigger {...props} render={renderRoleButton} />
 );
 
-const renderInviteDialogButton: DialogRender = (props) => <Button {...props} variant="outline" />;
+const renderInviteDialogButton: DialogRender = (props) => (
+  <Button
+    {...props}
+    variant="outline"
+    className="bg-paper hover:border-line hover:bg-paper-raised min-h-11 w-full justify-start border-transparent"
+  />
+);
 
 type RolePopoverProps = {
   index: number;
+  canInviteEditor: boolean;
   value?: Role;
   onChange: (value: Role) => void;
 };
 
-function RolePopover({ index, value = "viewer", onChange }: RolePopoverProps) {
+function RolePopover({ index, canInviteEditor, value = "viewer", onChange }: RolePopoverProps) {
   const { label, Icon } = ROLES[value];
   const handleChange = useCallback((next: string) => onChange(next as Role), [onChange]);
 
@@ -95,7 +102,7 @@ function RolePopover({ index, value = "viewer", onChange }: RolePopoverProps) {
       </Tooltip>
       <PopoverContent align="end" className="w-44 p-1">
         <RadioGroup value={value} onValueChange={handleChange}>
-          {(Object.keys(ROLES) as Role[]).map((role) => (
+          {((canInviteEditor ? Object.keys(ROLES) : ["viewer"]) as Role[]).map((role) => (
             <Label
               key={role}
               htmlFor={`role-${index}-${role}`}
@@ -116,10 +123,18 @@ type InviteEmailRowProps = {
   fieldId: string;
   index: number;
   fieldCount: number;
+  canInviteEditor: boolean;
   remove: (index: number) => void;
 };
 
-function InviteEmailRow({ control, fieldId, index, fieldCount, remove }: InviteEmailRowProps) {
+function InviteEmailRow({
+  control,
+  fieldId,
+  index,
+  fieldCount,
+  canInviteEditor,
+  remove,
+}: InviteEmailRowProps) {
   const removeRow = useCallback(() => remove(index), [index, remove]);
   const renderRoleField = useCallback<
     ControllerProps<InviteFormInput, InviteRoleFieldName, InviteForm>["render"]
@@ -127,11 +142,12 @@ function InviteEmailRow({ control, fieldId, index, fieldCount, remove }: InviteE
     ({ field: roleField }) => (
       <RolePopover
         index={index}
+        canInviteEditor={canInviteEditor}
         value={roleField.value ?? "viewer"}
         onChange={roleField.onChange}
       />
     ),
-    [index],
+    [index, canInviteEditor],
   );
   const renderEmailField = useCallback<
     ControllerProps<InviteFormInput, InviteEmailFieldName, InviteForm>["render"]
@@ -180,10 +196,14 @@ function InviteEmailRow({ control, fieldId, index, fieldCount, remove }: InviteE
 }
 
 type InviteCollaboratorsActionProps = {
+  canInviteEditor: boolean;
   onInvited: () => void;
 };
 
-export function InviteCollaboratorsAction({ onInvited }: InviteCollaboratorsActionProps) {
+export function InviteCollaboratorsAction({
+  canInviteEditor,
+  onInvited,
+}: InviteCollaboratorsActionProps) {
   const { slateId } = useParams({ from: "/_is_in/s/$slateId/" });
   const [inviteOpen, setInviteOpen] = useState(false);
   const inviteCollaborators = useInviteCollaboratorsMutation(slateId);
@@ -197,22 +217,30 @@ export function InviteCollaboratorsAction({ onInvited }: InviteCollaboratorsActi
   }, [inviteFields]);
 
   const inviteByEmail = async (form: InviteForm) => {
-    await inviteCollaborators.mutateAsync(form.collaborators, {
-      onSettled(data) {
-        const failures = data
-          ?.filter((item) => !item.sent)
-          .map((item) => ({ email: item.email, role: item.role }));
+    try {
+      const results = await inviteCollaborators.mutateAsync(form.collaborators);
+      const failures = results.filter((item) => !item.sent);
 
-        if (failures?.length) {
-          inviteForm.setValue("collaborators", failures);
-          return;
-        }
+      if (failures.length) {
+        inviteForm.setValue(
+          "collaborators",
+          failures.map(({ email, role }) => ({ email, role })),
+        );
+        failures.forEach((item, index) => {
+          inviteForm.setError(`collaborators.${index}.email`, {
+            type: "server",
+            message: item.reason ?? "This invitation could not be sent.",
+          });
+        });
+        return;
+      }
 
-        inviteForm.reset({ collaborators: [{ email: "", role: "viewer" }] });
-        setInviteOpen(false);
-        onInvited();
-      },
-    });
+      inviteForm.reset({ collaborators: [{ email: "", role: "viewer" }] });
+      setInviteOpen(false);
+      onInvited();
+    } catch {
+      // The mutation error stays visible in the open dialog for request-level failures.
+    }
   };
 
   return (
@@ -221,7 +249,11 @@ export function InviteCollaboratorsAction({ onInvited }: InviteCollaboratorsActi
       <DialogContent className="border-line bg-paper-raised text-ink rounded-sm border shadow-xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invite collaborators</DialogTitle>
-          <DialogDescription>Send an invitation link to each email address.</DialogDescription>
+          <DialogDescription>
+            {canInviteEditor
+              ? "Send an invitation link and choose what each person can do."
+              : "Send viewer invitations to people who can view this slate."}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={inviteForm.handleSubmit(inviteByEmail)} className="grid gap-3">
           {inviteFields.fields.map((field, index) => (
@@ -231,6 +263,7 @@ export function InviteCollaboratorsAction({ onInvited }: InviteCollaboratorsActi
               fieldId={field.id}
               index={index}
               fieldCount={inviteFields.fields.length}
+              canInviteEditor={canInviteEditor}
               remove={inviteFields.remove}
             />
           ))}
@@ -241,8 +274,11 @@ export function InviteCollaboratorsAction({ onInvited }: InviteCollaboratorsActi
           )}
           {inviteCollaborators.isError && (
             <Alert variant="destructive">
-              <AlertTitle>Some invitations could not be sent</AlertTitle>
-              <AlertDescription>Check the highlighted addresses and try again.</AlertDescription>
+              <AlertTitle>Invitations could not be sent</AlertTitle>
+              <AlertDescription>
+                {inviteCollaborators.error.response?.data?.message ??
+                  "Check your connection and try sending the invitations again."}
+              </AlertDescription>
             </Alert>
           )}
           <DialogFooter>

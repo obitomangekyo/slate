@@ -19,7 +19,13 @@ type DeleteSlateActionProps = {
   onDeleted: () => void;
 };
 
-const alertDialogTriggerRender = <Button type="button" variant="clay" />;
+const alertDialogTriggerRender = (
+  <Button
+    type="button"
+    variant="clay"
+    className="bg-clay/15 text-clay-dark hover:border-clay/30 hover:bg-clay/25 min-h-11 w-full justify-start border-transparent"
+  />
+);
 
 export function DeleteSlateAction({ onDeleted }: DeleteSlateActionProps) {
   const { slateId } = useParams({ from: "/_is_in/s/$slateId/" });

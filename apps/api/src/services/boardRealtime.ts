@@ -23,6 +23,7 @@ interface BoardClientEvents {
     acknowledge: (result: BoardHistoryAcknowledgement) => void,
   ) => void;
   "board:preview": (preview: BoardPreview) => void;
+  "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
 }
 
 interface BoardServerEvents {
@@ -34,14 +35,22 @@ interface BoardServerEvents {
 interface BoardSocketData {
   userId: string | null;
   userName: string | null;
+  presenceStatus: SlatePresenceStatus;
   joinedSlateIds: string[];
   editorSlateIds: string[];
 }
 
+type SlatePresenceStatus = "active" | "away";
+
 interface SlatePresence {
   slateId: string;
-  users: Array<{ userId: string; name: string }>;
+  users: Array<{ userId: string; name: string; status: SlatePresenceStatus }>;
 }
+
+const PresenceUpdateSchema = z.object({
+  slateId: z.string().min(1),
+  status: z.enum(["active", "away"]),
+});
 
 const BoardPreviewSchema = z
   .object({
@@ -80,6 +89,7 @@ export function attachBoardRealtime(httpServer: HttpServer) {
       const user = token ? await verifyAccessToken(decodeURIComponent(token)) : null;
       socket.data.userId = user?.id ?? null;
       socket.data.userName = user?.name ?? null;
+      socket.data.presenceStatus = "active";
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
       next();
@@ -89,6 +99,15 @@ export function attachBoardRealtime(httpServer: HttpServer) {
   });
 
   boardIo.on("connection", (socket) => {
+    socket.on("board:presence:update", (input) => {
+      const update = PresenceUpdateSchema.safeParse(input);
+      if (!update.success || !socket.data.joinedSlateIds.includes(update.data.slateId)) return;
+      if (socket.data.presenceStatus === update.data.status) return;
+
+      socket.data.presenceStatus = update.data.status;
+      void publishBoardPresence(update.data.slateId);
+    });
+
     socket.on("board:join", async (slateId, acknowledge) => {
       try {
         const slate = await SlateModel.findById(slateId)
@@ -224,16 +243,38 @@ export async function publishBoardChanged(slateId: string) {
   boardIo?.to(presenceRoom(slateId)).emit("board:changed", { slateId });
 }
 
+export async function syncCollaboratorEditorAccess(
+  slateId: string,
+  userId: string,
+  role: "editor" | "viewer",
+) {
+  if (!boardIo) return;
+  const sockets = await boardIo.in(boardRoom(slateId)).fetchSockets();
+  for (const socket of sockets) {
+    if (socket.data.userId !== userId) continue;
+    const editorSlateIds = socket.data.editorSlateIds.filter((id) => id !== slateId);
+    if (role === "editor") editorSlateIds.push(slateId);
+    socket.data.editorSlateIds = editorSlateIds;
+  }
+}
+
 async function publishBoardPresence(slateId: string) {
   if (!boardIo) return;
   const sockets = await boardIo.in(boardRoom(slateId)).fetchSockets();
-  const usersById = new Map<string, { userId: string; name: string }>();
+  const usersById = new Map<
+    string,
+    { userId: string; name: string; status: SlatePresenceStatus }
+  >();
   for (const socket of sockets) {
     if (socket.data.userId && socket.data.userName) {
-      usersById.set(socket.data.userId, {
-        userId: socket.data.userId,
-        name: socket.data.userName,
-      });
+      const current = usersById.get(socket.data.userId);
+      if (!current || (current.status === "away" && socket.data.presenceStatus === "active")) {
+        usersById.set(socket.data.userId, {
+          userId: socket.data.userId,
+          name: socket.data.userName,
+          status: socket.data.presenceStatus,
+        });
+      }
     }
   }
   const presence = { slateId, users: [...usersById.values()] };

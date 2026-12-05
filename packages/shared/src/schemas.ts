@@ -96,6 +96,9 @@ export const InviteSlateCollaboratorsInputSchema = z
   .max(20);
 export type InviteSlateCollaboratorsInput = z.infer<typeof InviteSlateCollaboratorsInputSchema>;
 
+export const UpdateSlateCollaboratorRoleSchema = z.object({ role: z.enum(["editor", "viewer"]) });
+export type UpdateSlateCollaboratorRole = z.infer<typeof UpdateSlateCollaboratorRoleSchema>;
+
 export const InviteSlateCollaboratorResultSchema = InviteSlateCollaboratorSchema.extend({
   sent: z.boolean(),
   reason: z.string().optional(),
@@ -105,7 +108,11 @@ export type InviteSlateCollaboratorResult = z.infer<typeof InviteSlateCollaborat
 export const SlateDetailSchema = SlateMetaSchema.extend({
   ownerId: z.string().min(1),
   collaborators: z.array(
-    z.object({ userId: z.string().min(1), role: z.enum(["editor", "viewer"]) }),
+    z.object({
+      userId: z.string().min(1),
+      name: z.string().optional(),
+      role: z.enum(["editor", "viewer"]),
+    }),
   ),
   nodes: z.array(CanvasNodeSchema),
   edges: z.array(CanvasEdgeSchema),

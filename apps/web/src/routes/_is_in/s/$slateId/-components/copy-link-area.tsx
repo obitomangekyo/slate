@@ -1,5 +1,6 @@
 import { Check, Copy, WarningTriangle } from "iconoir-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import { useTimeoutFn } from "react-use";
 import {
   InputGroup,
   InputGroupAddon,
@@ -10,14 +11,7 @@ import { toastManager } from "#/components/ui/toast";
 
 export function CopyLinkArea() {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-    },
-    [],
-  );
+  const [, , resetCopyState] = useTimeoutFn(() => setCopyState("idle"), 3_000);
 
   const copyLink = useCallback(async () => {
     try {
@@ -28,9 +22,8 @@ export function CopyLinkArea() {
       setCopyState("error");
       toastManager.add({ type: "error", title: "Could not copy slate link" });
     }
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-    copyTimer.current = setTimeout(() => setCopyState("idle"), 3_000);
-  }, []);
+    resetCopyState();
+  }, [resetCopyState]);
 
   return (
     <InputGroup>

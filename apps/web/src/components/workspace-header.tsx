@@ -30,7 +30,7 @@ export function WorkspaceHeader() {
     let confirmed = false;
     for (const seconds of [3, 2, 1]) {
       // A second click confirms; waiting through all three ticks cancels logout.
-      const choice = yield { label: `Confirm log out? · ${seconds}s`, auto: 1000 };
+      const choice = yield { label: `Confirm log out? · ${seconds}s`, auto: 1_000 };
       if (choice === "click") {
         confirmed = true;
         break;

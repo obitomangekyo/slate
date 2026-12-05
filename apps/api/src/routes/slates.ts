@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   CreateSlateInputSchema,
   InviteSlateCollaboratorsInputSchema,
+  UpdateSlateCollaboratorRoleSchema,
   UpdateSlateInputSchema,
 } from "@slate/shared";
 import { Router } from "express";
@@ -20,6 +21,7 @@ import { SlateInvitationModel } from "#/models/slateInvitation";
 import { SlateStarModel } from "#/models/slateStar";
 import { UserModel } from "#/models/user";
 import { runAuditedAction } from "#/services/audit";
+import { publishBoardChanged, syncCollaboratorEditorAccess } from "#/services/boardRealtime";
 
 export const slatesRouter: Router = Router();
 
@@ -141,6 +143,22 @@ slatesRouter.post(
         sendGeneralError(res, 401, "Authentication required");
         return;
       }
+      if (slate.ownerId !== currentUserId && body.some(({ role }) => role === "editor")) {
+        await runAuditedAction(
+          req,
+          {
+            action: "slate.access_denied",
+            actorId: currentUserId,
+            resourceType: "slate",
+            resourceId: params.slateId,
+            details: { reason: "only_owner_can_invite_editors" },
+          },
+          async () => {
+            throw new HttpError(403, "Only the slate owner can invite editors");
+          },
+        );
+        return;
+      }
       const distinctEmails = [...new Set(body.map((item) => item.email))];
       const results = await runAuditedAction(
         req,
@@ -173,7 +191,7 @@ slatesRouter.post(
               }
               const token = randomBytes(32).toString("base64url");
               const tokenHash = createHash("sha256").update(token).digest("hex");
-              const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+              const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1_000);
               try {
                 // Replace an older pending invite so only the newest emailed link can be used.
                 await SlateInvitationModel.findOneAndUpdate(
@@ -320,6 +338,7 @@ slatesRouter.post(
         },
         () => ({ after: { collaboratorRole: invitation.role, invitationAccepted: true } }),
       );
+      await publishBoardChanged(slateId);
       sendSuccess(res, 200, "Invitation accepted.", {
         slateId: invitation.slateId.toString(),
       });
@@ -613,12 +632,16 @@ slatesRouter.get(
       }
 
       // Check access before loading nodes and edges so private canvas data is never read for a denial.
-      const [nodes, edges, star] = await Promise.all([
+      const [nodes, edges, star, users] = await Promise.all([
         CanvasNodeModel.find({ slateId }).lean(),
         CanvasEdgeModel.find({ slateId }).lean(),
         // This lookup is personal; it doesn't read or change shared slate data.
         SlateStarModel.exists({ slateId, userId }),
+        UserModel.find({ _id: { $in: slate.collaborators.map((person) => person.userId) } })
+          .select("name")
+          .lean(),
       ]);
+      const collaboratorNames = new Map(users.map((user) => [user._id.toString(), user.name]));
 
       sendSuccess(res, 200, "Slate retrieved.", {
         slate: {
@@ -626,7 +649,11 @@ slatesRouter.get(
           title: slate.title,
           ownerId: slate.ownerId,
           isPublic: slate.isPublic ?? true,
-          collaborators: slate.collaborators.map((c) => ({ userId: c.userId, role: c.role })),
+          collaborators: slate.collaborators.map((c) => ({
+            userId: c.userId,
+            name: collaboratorNames.get(c.userId),
+            role: c.role,
+          })),
           starred: Boolean(star),
           updatedAt: slate.updatedAt.toISOString(),
           nodes: nodes.map((n) => ({
@@ -651,6 +678,85 @@ slatesRouter.get(
         },
       });
     },
+  ),
+);
+
+slatesRouter.patch(
+  "/:slateId/collaborators/:userId",
+  validateRequest(
+    z.object({
+      params: z.object({ slateId: z.string().min(1), userId: z.string().min(1) }),
+      body: UpdateSlateCollaboratorRoleSchema,
+    }),
+    (req) => ({ params: req.params, body: req.body }),
+    async (req, res, { params, body }) => {
+      const actorId = req.user?.id;
+      if (!actorId) {
+        sendGeneralError(res, 401, "Authentication required");
+        return;
+      }
+      const slate = await SlateModel.findById(params.slateId)
+        .select("ownerId collaborators")
+        .lean();
+      if (!slate) {
+        sendGeneralError(res, 404, "Slate not found");
+        return;
+      }
+      if (slate.ownerId !== actorId) {
+        await runAuditedAction(
+          req,
+          {
+            action: "slate.access_denied",
+            actorId,
+            resourceType: "slate",
+            resourceId: params.slateId,
+            details: { reason: "only_owner_can_change_collaborator_role" },
+          },
+          async () => {
+            throw new HttpError(403, "Only the slate owner can change collaborator roles");
+          },
+        );
+        return;
+      }
+      const collaborator = slate.collaborators.find((person) => person.userId === params.userId);
+      if (!collaborator) {
+        sendGeneralError(res, 404, "Collaborator not found");
+        return;
+      }
+      await runAuditedAction(
+        req,
+        {
+          action: "slate.collaborator_role_updated",
+          actorId,
+          resourceType: "slate",
+          resourceId: params.slateId,
+          before: { collaboratorRole: collaborator.role },
+          details: { collaboratorId: params.userId },
+        },
+        async () => {
+          const updatedSlate = await SlateModel.findOneAndUpdate(
+            { _id: params.slateId, "collaborators.userId": params.userId },
+            { $set: { "collaborators.$.role": body.role } },
+            { new: true },
+          )
+            .select("collaborators")
+            .lean();
+          const updated = updatedSlate?.collaborators.find(
+            (person) => person.userId === params.userId,
+          );
+          if (!updated) throw new HttpError(404, "Collaborator not found");
+          return updated.role;
+        },
+        (role) => ({ after: { collaboratorRole: role } }),
+      );
+      await syncCollaboratorEditorAccess(params.slateId, params.userId, body.role);
+      await publishBoardChanged(params.slateId);
+      sendSuccess(res, 200, "Collaborator role updated.", {
+        userId: params.userId,
+        role: body.role,
+      });
+    },
+    [requireSlateAccess("editor")],
   ),
 );
 
