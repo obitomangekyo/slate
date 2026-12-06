@@ -25,6 +25,16 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
                 priority: 20,
               },
+              {
+                name: "collaboration-vendor",
+                test: /node_modules[\\/](?:yjs|y-protocols|lib0)[\\/]/,
+                priority: 18,
+              },
+              {
+                name: "editor-vendor",
+                test: /node_modules[\\/](?:@tiptap|prosemirror)[\\/]/,
+                priority: 15,
+              },
             ],
           },
         },

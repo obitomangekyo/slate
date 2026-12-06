@@ -115,7 +115,7 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
     return nodesSaved && edgesSaved;
   }, [flushPendingEdgeChanges, flushPendingNodeChanges]);
   const { undo, redo, pendingDirection } = useBoardHistoryActions(slateId, flushPendingChanges);
-  useBoardRealtime(slateId, actorId);
+  const presenceUsers = useBoardRealtime(slateId, actorId);
 
   // Keeps the canvas sharp on retina and phone screens and repaints on resize.
   useCanvasResolutionSync(dotGridCanvasRef, redrawDotGridAndSyncItemsStage);
@@ -168,6 +168,8 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
       </div>
       <BoardToolbar
         slateId={slateId}
+        actorId={actorId}
+        presenceUsers={presenceUsers}
         canEdit={canEdit}
         canViewHistory={canViewHistory}
         onUndoHistory={undo}

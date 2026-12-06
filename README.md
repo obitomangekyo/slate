@@ -7,7 +7,7 @@
 
 Slate brings spatial thinking to retrospectives and story mapping. The workspace uses a calm, tactile paper-and-ink interface, while the board supports camera movement, pan, pinch, scroll, and zoom controls as it grows into a collaborative canvas.
 
-> The project is under active development. Board notes now persist to MongoDB, are cached in IndexedDB for offline recovery, and sync between collaborators over Socket.IO.
+> The project is under active development. Board notes persist to MongoDB, are cached in IndexedDB for offline recovery, and sync over Socket.IO. Simultaneous edits inside a note merge through Yjs.
 
 ## Built with
 
@@ -15,13 +15,14 @@ Slate brings spatial thinking to retrospectives and story mapping. The workspace
 - **API:** Express 5, Mongoose/MongoDB, jose, Zod, Pino, Nodemailer
 - **Workspace:** pnpm workspaces, shared contracts, Oxlint, Biome, Lefthook
 - **Operations:** GitHub Actions CI, Fly.io deployment, Sentry/GlitchTip browser reporting
-- **Collaborative stack:** Socket.IO board rooms, HTTP-only sessions, IndexedDB recovery, and version-checked note changes
+- **Collaborative stack:** Socket.IO board rooms, Yjs shared note documents, HTTP-only sessions, IndexedDB recovery, and version-checked board changes
 
 ## Current capabilities
 
 - **Account access:** password registration and login, email verification, Google OAuth, session refresh, logout, and current-user lookup
 - **Spatial workspace:** a responsive slate library and an interactive dot-grid board
 - **Persistent notes:** note creation, editing, moving, tone changes, and deletion save to MongoDB and recover from IndexedDB when offline
+- **Shared note editing:** collaborators can edit the same rich-text note together; Yjs merges concurrent text changes while MongoDB stores the shared document state
 - **Board activity:** collaborators see a shared recent-change feed and can undo or redo an entry when the affected note has no conflicting newer edit
 - **Live board updates:** Socket.IO broadcasts saved changes; other open boards refresh on events instead of polling
 - **Natural board navigation:** drag/pan, trackpad scrolling, pinch gestures, wheel zoom, keyboard zoom, and camera reset
@@ -159,7 +160,7 @@ Slate is progressing toward:
 - share links and presence indicators
 - search, history, export, and board templates
 
-The board supports live note and activity updates today. Live cursors and simultaneous character-level co-editing remain future work.
+The board supports live note and activity updates, including simultaneous rich-text editing within a note. Live text cursors remain future work.
 
 ## Keeping the README current
 

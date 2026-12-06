@@ -498,6 +498,8 @@ const NoteCard = memo(function NoteCard({
         <div className="z-10 col-start-1 row-start-1">
           <Suspense fallback={null}>
             <RichTextEditor
+              slateId={node.slateId}
+              nodeId={node.id}
               content={node.content}
               onChange={handleContentChange}
               onBlur={handleEditorBlur}

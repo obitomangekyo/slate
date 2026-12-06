@@ -97,7 +97,7 @@ export async function verifyEmailCode(challengeId: string, code: string) {
         emailVerifiedAt: null,
       },
       { $set: { emailVerificationAttemptsResetAt: resetAt } },
-      { new: true },
+      { returnDocument: "after" },
     ).select(VERIFICATION_USER_FIELDS);
     user =
       initializedUser ??
@@ -120,7 +120,7 @@ export async function verifyEmailCode(challengeId: string, code: string) {
         emailVerifiedAt: null,
       },
       { $set: { emailVerificationAttempts: 0, emailVerificationAttemptsResetAt: nextResetAt } },
-      { new: true },
+      { returnDocument: "after" },
     ).select(VERIFICATION_USER_FIELDS);
     // Another verification may have reset the same window first; read its result.
     user =
@@ -172,7 +172,7 @@ export async function verifyEmailCode(challengeId: string, code: string) {
         emailVerificationAttemptsResetAt: null,
       },
     },
-    { new: true },
+    { returnDocument: "after" },
   );
   // Recheck the challenge and expiry to handle concurrent verification requests safely.
   if (!verified) throw new HttpError(400, "This verification code is invalid or expired");
@@ -205,7 +205,7 @@ export async function resendVerificationCode(challengeId: string) {
         emailVerificationResendAt: resendAvailableAt,
       },
     },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!updated) throw new HttpError(429, "Please wait before requesting another code");
 

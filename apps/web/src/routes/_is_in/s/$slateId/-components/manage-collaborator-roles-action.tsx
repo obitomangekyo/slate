@@ -61,7 +61,7 @@ function CollaboratorRoleRow({
       <div className="min-w-0">
         <p className="text-ink truncate font-medium">{person.name || "Slate collaborator"}</p>
         <p className="text-muted text-xs">
-          {isUpdating ? "Saving role…" : person.role === "editor" ? "Can edit" : "Can view"}
+          {isUpdating ? "Saving role..." : person.role === "editor" ? "Can edit" : "Can view"}
         </p>
       </div>
       <Select value={person.role} disabled={disabled} onValueChange={handleRoleChange}>

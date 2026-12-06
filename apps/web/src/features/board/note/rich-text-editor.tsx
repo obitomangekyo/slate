@@ -1,4 +1,5 @@
 import { MAX_NOTE_TEXT_LENGTH } from "@slate/shared";
+import { Collaboration } from "@tiptap/extension-collaboration";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -19,9 +20,15 @@ import {
   type ReactElement,
   type ReactNode,
   useCallback,
+  useEffect,
+  useRef,
+  useState,
 } from "react";
+import * as Y from "yjs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME } from "#/features/board/note-content";
+import { useBoardStore } from "#/features/board/useBoardStore";
+import { boardSocket } from "#/lib/board-socket";
 
 type TooltipRender = Exclude<
   NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
@@ -31,24 +38,152 @@ type TooltipRender = Exclude<
 // StarterKit supplies familiar text and list tools; CharacterCount keeps notes
 // within the shared limit, and Placeholder shows where to begin typing.
 const EDITOR_EXTENSIONS = [
-  StarterKit,
+  StarterKit.configure({ undoRedo: false }),
   CharacterCount.configure({ limit: MAX_NOTE_TEXT_LENGTH }),
-  Placeholder.configure({ placeholder: "A good idea starts here…" }),
+  Placeholder.configure({ placeholder: "A good idea starts here..." }),
 ];
 
 interface RichTextEditorProps {
+  slateId: string;
+  nodeId: string;
   content: string;
   onChange: (content: string) => void;
   onBlur: () => void;
   onEscape: () => void;
 }
 
-export function RichTextEditor({ content, onChange, onBlur, onEscape }: RichTextEditorProps) {
-  const handleUpdate = useCallback(
-    // The store sanitizes this HTML before keeping or displaying it.
-    ({ editor }: { editor: { getHTML: () => string } }) => onChange(editor.getHTML()),
-    [onChange],
+const SERVER_UPDATE_ORIGIN = {};
+
+export function RichTextEditor({
+  slateId,
+  nodeId,
+  content,
+  onChange,
+  onBlur,
+  onEscape,
+}: RichTextEditorProps) {
+  const [document] = useState(() => new Y.Doc());
+  const [isReady, setIsReady] = useState(false);
+  const [shouldSeed, setShouldSeed] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const setNodeCollaborating = useBoardStore((state) => state.setNodeCollaborating);
+
+  useEffect(() => {
+    let disposed = false;
+    let retryId: ReturnType<typeof setTimeout> | null = null;
+    setNodeCollaborating(nodeId, true);
+
+    const handleRemoteUpdate = (message: {
+      slateId: string;
+      nodeId: string;
+      update: Uint8Array;
+      content: string;
+    }) => {
+      if (message.slateId !== slateId || message.nodeId !== nodeId) return;
+      Y.applyUpdate(document, message.update, SERVER_UPDATE_ORIGIN);
+      onChange(message.content);
+      setShouldSeed(false);
+      setIsReady(true);
+    };
+    const join = () => {
+      boardSocket.emit("note:collaboration:join", { slateId, nodeId }, (result) => {
+        if (disposed) return;
+        if (!result.ok) {
+          if (result.message === "Join this board before opening a shared note.") {
+            retryId = setTimeout(join, 250);
+          } else {
+            setConnectionError(result.message ?? "Could not connect to this shared note.");
+          }
+          return;
+        }
+        setConnectionError(null);
+        if (result.state) {
+          Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
+          setShouldSeed(false);
+          setIsReady(true);
+        } else if (result.shouldSeed) {
+          setShouldSeed(true);
+          setIsReady(true);
+        }
+        // A non-seed editor waits for the initializer's first durable update.
+      });
+    };
+    const handleSeedReleased = (message: { slateId: string; nodeId: string }) => {
+      if (message.slateId !== slateId || message.nodeId !== nodeId) return;
+      setIsReady(false);
+      join();
+    };
+
+    boardSocket.on("note:collaboration:update", handleRemoteUpdate);
+    boardSocket.on("note:collaboration:seed:released", handleSeedReleased);
+    boardSocket.on("connect", join);
+    if (boardSocket.connected) join();
+    else boardSocket.connect();
+
+    return () => {
+      disposed = true;
+      if (retryId) clearTimeout(retryId);
+      boardSocket.off("note:collaboration:update", handleRemoteUpdate);
+      boardSocket.off("note:collaboration:seed:released", handleSeedReleased);
+      boardSocket.off("connect", join);
+      if (boardSocket.connected) boardSocket.emit("note:collaboration:leave", { slateId, nodeId });
+      setNodeCollaborating(nodeId, false);
+    };
+  }, [document, nodeId, onChange, setNodeCollaborating, slateId]);
+
+  if (!isReady) {
+    return (
+      <output className="text-muted px-4 pt-16 text-sm">
+        {connectionError ?? "Connecting to shared note..."}
+      </output>
+    );
+  }
+
+  return (
+    <ConnectedRichTextEditor
+      content={content}
+      document={document}
+      shouldSeed={shouldSeed}
+      slateId={slateId}
+      nodeId={nodeId}
+      onChange={onChange}
+      onBlur={onBlur}
+      onEscape={onEscape}
+    />
   );
+}
+
+function ConnectedRichTextEditor({
+  content,
+  document,
+  shouldSeed,
+  slateId,
+  nodeId,
+  onChange,
+  onBlur,
+  onEscape,
+}: RichTextEditorProps & {
+  document: Y.Doc;
+  shouldSeed: boolean;
+}) {
+  const handleUpdate = useCallback(
+    ({ editor }: { editor: { getHTML: () => string } }) => {
+      const html = editor.getHTML();
+      onChange(html);
+      const queued = pendingUpdates.current.splice(0);
+      if (queued.length && boardSocket.connected) {
+        emitCollaborationUpdate({
+          slateId,
+          nodeId,
+          update: Y.mergeUpdates(queued),
+          content: html,
+        });
+      }
+    },
+    [nodeId, onChange, slateId],
+  );
+  const pendingUpdates = useRef<Uint8Array[]>([]);
+  const editorRef = useRef<{ getHTML: () => string } | null>(null);
   const handleBlur = useCallback(() => onBlur(), [onBlur]);
   const keepEditorFocus = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     // Keep the text selection in place while a formatting button is clicked.
@@ -58,8 +193,7 @@ export function RichTextEditor({ content, onChange, onBlur, onEscape }: RichText
   const editor = useEditor({
     immediatelyRender: false,
     autofocus: true,
-    extensions: EDITOR_EXTENSIONS,
-    content: content || "<p></p>",
+    extensions: [...EDITOR_EXTENSIONS, Collaboration.configure({ document })],
     onUpdate: handleUpdate,
     onBlur: handleBlur,
     editorProps: {
@@ -78,6 +212,74 @@ export function RichTextEditor({ content, onChange, onBlur, onEscape }: RichText
       },
     },
   });
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
+  useEffect(() => {
+    const handleDocumentUpdate = (update: Uint8Array, origin: unknown) => {
+      if (origin !== SERVER_UPDATE_ORIGIN) {
+        pendingUpdates.current.push(update);
+        return;
+      }
+      // The sender's HTML snapshot can predate another concurrent update. Once
+      // ProseMirror has rendered the merged Yjs state, publish the converged HTML.
+      requestAnimationFrame(() => {
+        const currentEditor = editorRef.current;
+        if (!currentEditor || !boardSocket.connected) return;
+        emitCollaborationUpdate({
+          slateId,
+          nodeId,
+          update: Y.encodeStateAsUpdate(document),
+          content: currentEditor.getHTML(),
+        });
+      });
+    };
+    document.on("update", handleDocumentUpdate);
+    return () => document.off("update", handleDocumentUpdate);
+  }, [document, nodeId, slateId]);
+
+  useEffect(() => {
+    if (!shouldSeed || !editor || document.getXmlFragment("default").length > 0) return;
+    // Seed the shared document once from the legacy HTML snapshot. The server
+    // grants only one client permission to do this for each existing note.
+    editor.commands.setContent(content || "<p></p>");
+  }, [content, document, editor, shouldSeed]);
+
+  useEffect(() => {
+    if (shouldSeed || !editor || !boardSocket.connected) return;
+    const html = editor.getHTML();
+    onChange(html);
+    // Refresh the renderable HTML snapshot from the canonical shared document.
+    emitCollaborationUpdate({
+      slateId,
+      nodeId,
+      update: Y.encodeStateAsUpdate(document),
+      content: html,
+    });
+  }, [document, editor, nodeId, onChange, shouldSeed, slateId]);
+
+  useEffect(() => {
+    const handleReconnect = () => {
+      if (!editor || !boardSocket.connected) return;
+      boardSocket.emit("note:collaboration:join", { slateId, nodeId }, (result) => {
+        if (!result.ok) return;
+        if (result.state) Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
+        if (result.state || result.shouldSeed) {
+          emitCollaborationUpdate({
+            slateId,
+            nodeId,
+            update: Y.encodeStateAsUpdate(document),
+            content: editor.getHTML(),
+          });
+        }
+      });
+    };
+    boardSocket.on("connect", handleReconnect);
+    return () => {
+      boardSocket.off("connect", handleReconnect);
+    };
+  }, [document, editor, nodeId, slateId]);
 
   const handleBold = useCallback(() => editor?.chain().focus().toggleBold().run(), [editor]);
   const handleItalic = useCallback(() => editor?.chain().focus().toggleItalic().run(), [editor]);
@@ -193,6 +395,24 @@ export function RichTextEditor({ content, onChange, onBlur, onEscape }: RichText
       </span>
     </div>
   );
+}
+
+function emitCollaborationUpdate(request: {
+  slateId: string;
+  nodeId: string;
+  update: Uint8Array;
+  content: string;
+}) {
+  const store = useBoardStore.getState();
+  store.beginSyncOperation();
+  void boardSocket
+    .timeout(10_000)
+    .emitWithAck("note:collaboration:update", request)
+    .then((result) => {
+      if (!result.ok) store.setHasQueuedChanges(true);
+    })
+    .catch(() => store.setHasQueuedChanges(true))
+    .finally(() => store.finishSyncOperation());
 }
 
 function EditorToolButton({

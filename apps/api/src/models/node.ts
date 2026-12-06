@@ -16,6 +16,11 @@ const nodeSchema = new Schema(
     type: { type: String, enum: ["note"], default: "note", required: true },
     // Empty content is allowed while a newly created note is being edited.
     content: { type: String, default: "", maxlength: MAX_NOTE_CONTENT_LENGTH },
+    // Yjs stores the converged state for concurrent rich-text editing. The ordinary
+    // content field remains the HTML snapshot used to render non-editing cards.
+    collaborationState: { type: Buffer, default: null },
+    collaborationVersion: { type: Number, default: 0, required: true },
+    collaborationSeedOwner: { type: String, default: null },
     // Position and size are stored in board coordinates, not screen pixels.
     position: {
       x: { type: Number, required: true, default: 0 },
