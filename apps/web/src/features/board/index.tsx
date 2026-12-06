@@ -1,11 +1,14 @@
 import type { CanvasEdge, CanvasNode } from "@slate/shared";
-import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { BoardEdgesLayer } from "./BoardEdgesLayer";
 import { BoardToolbar } from "./board-toolbar";
+import { isNodeWithinBounds } from "./culling";
 import { Note } from "./note";
 import { DeleteNoteDialog } from "./note/delete-note-dialog";
-import { useBoardCamera } from "./useBoardCamera";
+import { useBoardCamera, type VisibleWorldBounds } from "./useBoardCamera";
 import { useBoardCanvasActions } from "./useBoardCanvasActions";
+import { useBoardEdgePersistence } from "./useBoardEdgePersistence";
 import { useBoardHistoryActions } from "./useBoardHistoryActions";
 import { BoardKeyboardActions } from "./useBoardKeyboardActions";
 import { useBoardKeyboardZoom } from "./useBoardKeyboardZoom";
@@ -31,6 +34,23 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
   const dotGridCanvasRef = useRef<HTMLCanvasElement>(null);
   const boardViewportRef = useRef<HTMLDivElement>(null);
   const boardItemsStageRef = useRef<HTMLElement>(null);
+  const [visibleWorldBounds, setVisibleWorldBounds] = useState<VisibleWorldBounds | null>(null);
+  const [draftCursorWorld, setDraftCursorWorld] = useState<{ x: number; y: number } | null>(null);
+  const pendingEdgeSourceId = useBoardStore((state) => state.pendingEdgeSourceId);
+  const updateVisibleWorldBounds = useCallback((nextBounds: VisibleWorldBounds) => {
+    setVisibleWorldBounds((currentBounds) => {
+      if (
+        currentBounds &&
+        currentBounds.minX === nextBounds.minX &&
+        currentBounds.minY === nextBounds.minY &&
+        currentBounds.maxX === nextBounds.maxX &&
+        currentBounds.maxY === nextBounds.maxY
+      ) {
+        return currentBounds;
+      }
+      return nextBounds;
+    });
+  }, []);
 
   // The camera: remembers where we are looking and gives us the moves.
   const {
@@ -40,7 +60,12 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
     zoomByMultiplierTowardCanvasCenter,
     resetCamera,
     screenToWorld,
-  } = useBoardCamera({ dotGridCanvasRef, boardItemsStageRef });
+  } = useBoardCamera({
+    dotGridCanvasRef,
+    boardItemsStageRef,
+    boardViewportRef,
+    onVisibleWorldBoundsChange: updateVisibleWorldBounds,
+  });
   const hydrateBoard = useBoardStore((state) => state.hydrateBoard);
   const panCameraByScreenDistance = useCallback(
     (x: number, y: number) => {
@@ -63,11 +88,32 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
     // A board switch starts clean; ordinary refreshes merge newer collaborator edits in place.
     const currentBoardId = useBoardStore.getState().slateId;
     if (currentBoardId !== slateId) hydrateBoard(slateId, nodes, edges);
-    else useBoardStore.getState().mergeRemoteNodes(nodes);
+    else {
+      useBoardStore.getState().mergeRemoteNodes(nodes);
+      useBoardStore.getState().mergeRemoteEdges(edges);
+    }
   }, [edges, hydrateBoard, nodes, slateId]);
 
+  useEffect(() => {
+    if (!pendingEdgeSourceId) return;
+    const handlePointerMove = (event: PointerEvent) => {
+      setDraftCursorWorld(screenToWorld(event.clientX, event.clientY));
+    };
+    window.addEventListener("pointermove", handlePointerMove);
+    return () => window.removeEventListener("pointermove", handlePointerMove);
+  }, [pendingEdgeSourceId, screenToWorld]);
+
   // Keep saved board notes and the shared activity feed in sync with local actions.
-  const flushPendingChanges = useBoardPersistence(slateId, actorId, canEdit);
+  const flushPendingNodeChanges = useBoardPersistence(slateId, actorId, canEdit);
+  // History waits for both notes and connections to finish saving before changing the server timeline.
+  const flushPendingEdgeChanges = useBoardEdgePersistence(slateId, actorId, canEdit);
+  const flushPendingChanges = useCallback(async () => {
+    const [nodesSaved, edgesSaved] = await Promise.all([
+      flushPendingNodeChanges(),
+      flushPendingEdgeChanges(),
+    ]);
+    return nodesSaved && edgesSaved;
+  }, [flushPendingEdgeChanges, flushPendingNodeChanges]);
   const { undo, redo, pendingDirection } = useBoardHistoryActions(slateId, flushPendingChanges);
   useBoardRealtime(slateId, actorId);
 
@@ -91,7 +137,10 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
       {/* The outer box fills the window and keeps board content inside its edges. */}
       <div className="relative h-full w-full touch-none overflow-hidden select-none">
         {/* This viewport receives the board's pan, zoom and empty-space clicks. */}
-        <div ref={boardViewportRef} className="relative size-full">
+        <div
+          ref={boardViewportRef}
+          className={`relative size-full ${pendingEdgeSourceId ? "cursor-crosshair" : ""}`}
+        >
           {/* The dots are decoration; notes sit above them on a separate moving layer. */}
           <canvas ref={dotGridCanvasRef} className="pointer-events-none size-full" />
 
@@ -101,12 +150,18 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
             aria-label="Board items"
             className="pointer-events-none absolute top-0 left-0 origin-top-left"
           >
+            <BoardEdgesLayer
+              draftCursorWorld={pendingEdgeSourceId ? draftCursorWorld : null}
+              canEdit={canEdit}
+            />
             <BoardNotes
               screenToWorld={screenToWorld}
+              visibleWorldBounds={visibleWorldBounds}
               viewportRef={boardViewportRef}
               panCameraByScreenDistance={panCameraByScreenDistance}
               canEdit={canEdit}
               flushPendingChanges={flushPendingChanges}
+              pendingEdgeSourceId={pendingEdgeSourceId}
             />
           </section>
         </div>
@@ -136,21 +191,37 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
 
 function BoardNotes({
   screenToWorld,
+  visibleWorldBounds,
   viewportRef,
   panCameraByScreenDistance,
   canEdit,
   flushPendingChanges,
+  pendingEdgeSourceId,
 }: {
   screenToWorld: (screenX: number, screenY: number) => { x: number; y: number };
+  visibleWorldBounds: VisibleWorldBounds | null;
   viewportRef: RefObject<HTMLDivElement | null>;
   panCameraByScreenDistance: (x: number, y: number) => void;
   canEdit: boolean;
   flushPendingChanges: () => Promise<boolean>;
+  pendingEdgeSourceId: string | null;
 }) {
-  // Compare only IDs: moving or typing changes a note, but does not change this list.
-  const noteIds = useBoardStore(useShallow((state) => Object.keys(state.nodes)));
+  // Keep visible note IDs stable while their positions change inside the current bounds.
+  const visibleNoteIds = useBoardStore(
+    useShallow((state) =>
+      Object.values(state.nodes)
+        .filter(
+          (node) =>
+            node.id === state.selectedNodeId ||
+            node.id === state.editingNodeId ||
+            visibleWorldBounds === null ||
+            isNodeWithinBounds(node, visibleWorldBounds),
+        )
+        .map((node) => node.id),
+    ),
+  );
 
-  return noteIds.map((nodeId) => (
+  return visibleNoteIds.map((nodeId) => (
     <Note
       key={nodeId}
       nodeId={nodeId}
@@ -159,6 +230,7 @@ function BoardNotes({
       panCameraByScreenDistance={panCameraByScreenDistance}
       canEdit={canEdit}
       flushPendingChanges={flushPendingChanges}
+      pendingEdgeSourceId={pendingEdgeSourceId}
     />
   ));
 }

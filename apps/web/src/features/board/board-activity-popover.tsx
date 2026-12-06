@@ -1,7 +1,7 @@
 import type { ApiSuccessResponse, BoardActivity } from "@slate/shared";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { Clock, RefreshDouble } from "iconoir-react";
+import { Clock, Link, RefreshDouble } from "iconoir-react";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
@@ -151,22 +151,28 @@ function ActivitySkeleton({ rows = 4 }: { rows?: number }) {
 }
 
 function ActivityItem({ activity }: { activity: BoardActivity }) {
+  const isConnectionChange = activity.action.startsWith("edge.");
   return (
     <li className="flex items-start justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
-        <p className="text-ink text-sm leading-snug">
-          <span className="font-medium">{activity.actorName}</span> {activity.summary}
-        </p>
-        <time className="text-muted mt-1.5 block text-xs" dateTime={activity.createdAt}>
-          {formatDistanceToNow(new Date(activity.createdAt), { addSuffix: true })}
-        </time>
-        {activity.historyAction === "undo" && activity.redoAvailable ? (
-          <span className="text-mineral-dark mt-1 block text-xs">Ready to redo</span>
-        ) : activity.undoneAt ? (
-          <span className="text-muted mt-1 block text-xs">
-            {activity.historyAction === "undo" ? "Redone" : "Undone"}
-          </span>
-        ) : null}
+      <div className="flex min-w-0 items-start gap-2">
+        {isConnectionChange && (
+          <Link aria-hidden="true" className="text-mineral-dark mt-0.5 size-3.5 shrink-0" />
+        )}
+        <div className="min-w-0">
+          <p className="text-ink text-sm leading-snug">
+            <span className="font-medium">{activity.actorName}</span> {activity.summary}
+          </p>
+          <time className="text-muted mt-1.5 block text-xs" dateTime={activity.createdAt}>
+            {formatDistanceToNow(new Date(activity.createdAt), { addSuffix: true })}
+          </time>
+          {activity.historyAction === "undo" && activity.redoAvailable ? (
+            <span className="text-mineral-dark mt-1 block text-xs">Ready to redo</span>
+          ) : activity.undoneAt ? (
+            <span className="text-muted mt-1 block text-xs">
+              {activity.historyAction === "undo" ? "Redone" : "Undone"}
+            </span>
+          ) : null}
+        </div>
       </div>
     </li>
   );

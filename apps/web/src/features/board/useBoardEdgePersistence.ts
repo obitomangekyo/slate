@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useRef } from "react";
+import { toastManager } from "#/components/ui/toast";
+import { useBoardStore } from "#/features/board/useBoardStore";
+import {
+  cancelQueuedBoardEdgeChange,
+  flushQueuedBoardEdgeChanges,
+  sendBoardEdgeChange,
+} from "#/lib/board-cache";
+
+export function useBoardEdgePersistence(slateId: string, actorId: string | null, canEdit: boolean) {
+  // Send edge edits in order so quick create, rename, and delete actions arrive in that same order.
+  const chainRef = useRef(Promise.resolve());
+  useEffect(() => {
+    if (!canEdit || !actorId) return;
+    let previous = { ...useBoardStore.getState().edges };
+    const persist = (change: Parameters<typeof sendBoardEdgeChange>[0]) => {
+      chainRef.current = chainRef.current
+        .then(() => sendBoardEdgeChange(change))
+        .then(
+          () => undefined,
+          () => {
+            toastManager.add({
+              type: "error",
+              title: "Connection saved on this device",
+              description: "It will sync when the board reconnects.",
+            });
+          },
+        );
+    };
+    const unsubscribe = useBoardStore.subscribe((state) => {
+      const next = state.edges;
+      for (const [edgeId, edge] of Object.entries(next)) {
+        if (state.remoteEdgeChangeIds.has(edgeId)) {
+          queueMicrotask(() => useBoardStore.getState().acknowledgeRemoteEdgeMutation(edgeId));
+          continue;
+        }
+        const old = previous[edgeId];
+        if (!old) persist({ slateId, actorId, edgeId, kind: "create", edge });
+        else if (old.label !== edge.label) {
+          persist({ slateId, actorId, edgeId, kind: "update", label: edge.label ?? null });
+        }
+      }
+      for (const edgeId of Object.keys(previous)) {
+        if (next[edgeId]) continue;
+        if (state.remoteEdgeChangeIds.has(edgeId)) {
+          queueMicrotask(() => useBoardStore.getState().acknowledgeRemoteEdgeMutation(edgeId));
+          continue;
+        }
+        // Deleting a note already removes its incident edges atomically on the API.
+        const edge = previous[edgeId];
+        if (!edge) continue;
+        // Deleting a note already removes its lines on the server, so do not send duplicate deletes.
+        const noteAlsoDeleted = !state.nodes[edge.sourceNodeId] || !state.nodes[edge.targetNodeId];
+        if (noteAlsoDeleted) {
+          cancelQueuedBoardEdgeChange(slateId, actorId, edgeId);
+        } else {
+          persist({ slateId, actorId, edgeId, kind: "delete" });
+        }
+      }
+      previous = { ...next };
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [actorId, canEdit, slateId]);
+
+  return useCallback(async () => {
+    await chainRef.current;
+    if (!canEdit || !actorId) return true;
+    if (!navigator.onLine) return false;
+    try {
+      await flushQueuedBoardEdgeChanges(slateId, actorId);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [actorId, canEdit, slateId]);
+}

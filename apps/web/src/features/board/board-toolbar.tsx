@@ -1,8 +1,10 @@
 import { Minus, Plus } from "iconoir-react";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { Button } from "#/components/ui/button";
 import { ButtonGroup, ButtonGroupSeparator } from "#/components/ui/button-group";
+import { Kbd } from "#/components/ui/kbd";
 import { ScrollArea, type ScrollBarOrientation } from "#/components/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { BoardActivityPopover } from "#/features/board/board-activity-popover";
 import { useBoardStore } from "#/features/board/useBoardStore";
 
@@ -35,6 +37,107 @@ export function BoardToolbar({
   const chooseSelectTool = useCallback(() => setActiveTool("select"), [setActiveTool]);
   const chooseNoteTool = useCallback(() => setActiveTool("note"), [setActiveTool]);
 
+  const selectTrigger = useMemo(
+    () => (
+      <Button
+        size="sm"
+        variant={activeTool === "select" ? "secondary" : "ghost"}
+        aria-pressed={activeTool === "select"}
+        aria-keyshortcuts="V"
+        onClick={chooseSelectTool}
+      >
+        Select
+      </Button>
+    ),
+    [activeTool, chooseSelectTool],
+  );
+  const noteTrigger = useMemo(
+    () => (
+      <Button
+        size="sm"
+        variant={activeTool === "note" ? "secondary" : "ghost"}
+        aria-pressed={activeTool === "note"}
+        aria-keyshortcuts="T"
+        onClick={chooseNoteTool}
+      >
+        Note
+      </Button>
+    ),
+    [activeTool, chooseNoteTool],
+  );
+  const undoTrigger = useMemo(
+    () => (
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={historyPending}
+        aria-label="Undo last board change"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        onClick={onUndoHistory}
+      >
+        Undo
+      </Button>
+    ),
+    [historyPending, onUndoHistory],
+  );
+  const redoTrigger = useMemo(
+    () => (
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={historyPending}
+        aria-label="Redo last undone board change"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y"
+        onClick={onRedoHistory}
+      >
+        Redo
+      </Button>
+    ),
+    [historyPending, onRedoHistory],
+  );
+  const zoomOutTrigger = useMemo(
+    () => (
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Zoom out"
+        aria-keyshortcuts="Control+- Meta+-"
+        onClick={onZoomOut}
+      >
+        <Minus aria-hidden="true" />
+      </Button>
+    ),
+    [onZoomOut],
+  );
+  const resetZoomTrigger = useMemo(
+    () => (
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label="Reset zoom"
+        aria-keyshortcuts="Control+0 Meta+0"
+        onClick={onResetZoom}
+      >
+        100%
+      </Button>
+    ),
+    [onResetZoom],
+  );
+  const zoomInTrigger = useMemo(
+    () => (
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Zoom in"
+        aria-keyshortcuts="Control+= Meta+="
+        onClick={onZoomIn}
+      >
+        <Plus aria-hidden="true" />
+      </Button>
+    ),
+    [onZoomIn],
+  );
+
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
       <ScrollArea
@@ -45,43 +148,36 @@ export function BoardToolbar({
           {canEdit && (
             <>
               <ButtonGroup aria-label="Board editing tools" className="gap-1">
-                <Button
-                  size="sm"
-                  variant={activeTool === "select" ? "secondary" : "ghost"}
-                  aria-pressed={activeTool === "select"}
-                  onClick={chooseSelectTool}
-                >
-                  Select
-                </Button>
-                <Button
-                  size="sm"
-                  variant={activeTool === "note" ? "secondary" : "ghost"}
-                  aria-pressed={activeTool === "note"}
-                  onClick={chooseNoteTool}
-                >
-                  Note
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger render={selectTrigger} />
+                  <TooltipContent>
+                    Select tool <Kbd>V</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={noteTrigger} />
+                  <TooltipContent>
+                    Note tool <Kbd>T</Kbd>
+                  </TooltipContent>
+                </Tooltip>
               </ButtonGroup>
               <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
               <ButtonGroup aria-label="Note deletion history" className="gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={historyPending}
-                  aria-label="Undo last board change"
-                  onClick={onUndoHistory}
-                >
-                  Undo
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={historyPending}
-                  aria-label="Redo last undone board change"
-                  onClick={onRedoHistory}
-                >
-                  Redo
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger render={undoTrigger} />
+                  <TooltipContent>
+                    Undo <Kbd>Ctrl/Cmd</Kbd>
+                    <Kbd>Z</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={redoTrigger} />
+                  <TooltipContent>
+                    Redo <Kbd>Ctrl/Cmd</Kbd>
+                    <Kbd>Shift</Kbd>
+                    <Kbd>Z</Kbd>
+                  </TooltipContent>
+                </Tooltip>
               </ButtonGroup>
               <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
             </>
@@ -89,15 +185,27 @@ export function BoardToolbar({
           {canViewHistory && <BoardActivityPopover slateId={slateId} />}
           <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
           <ButtonGroup aria-label="Canvas zoom" className="gap-0">
-            <Button size="icon-sm" variant="ghost" aria-label="Zoom out" onClick={onZoomOut}>
-              <Minus aria-hidden="true" />
-            </Button>
-            <Button size="sm" variant="ghost" aria-label="Reset zoom" onClick={onResetZoom}>
-              100%
-            </Button>
-            <Button size="icon-sm" variant="ghost" aria-label="Zoom in" onClick={onZoomIn}>
-              <Plus aria-hidden="true" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger render={zoomOutTrigger} />
+              <TooltipContent>
+                Zoom out <Kbd>Ctrl/Cmd</Kbd>
+                <Kbd>-</Kbd>
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger render={resetZoomTrigger} />
+              <TooltipContent>
+                Reset zoom <Kbd>Ctrl/Cmd</Kbd>
+                <Kbd>0</Kbd>
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger render={zoomInTrigger} />
+              <TooltipContent>
+                Zoom in <Kbd>Ctrl/Cmd</Kbd>
+                <Kbd>=</Kbd>
+              </TooltipContent>
+            </Tooltip>
           </ButtonGroup>
         </div>
       </ScrollArea>

@@ -1,12 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { KEYBOARD_SEQUENCE_TIMEOUT_MS } from "#/lib/keyboard-shortcuts";
 
-export function useKeyboardSequence(key: string, onMatch: (event: KeyboardEvent) => void) {
-  const onMatchRef = useRef(onMatch);
-
-  useEffect(() => {
-    onMatchRef.current = onMatch;
-  }, [onMatch]);
+export function useKeyboardSequence(
+  key: string,
+  onMatch: (event: KeyboardEvent) => void,
+  { singleKey = false }: { singleKey?: boolean } = {},
+) {
+  const handleMatch = useEffectEvent(onMatch);
 
   useEffect(() => {
     let armed = false;
@@ -35,11 +35,21 @@ export function useKeyboardSequence(key: string, onMatch: (event: KeyboardEvent)
         return;
       }
 
-      if (event.key.toUpperCase() === key && !event.shiftKey) {
+      // Single-key tools respond immediately and ignore Ctrl/Cmd/Alt shortcuts.
+      if (
+        event.key.toUpperCase() === key &&
+        !event.shiftKey &&
+        (singleKey ? !event.ctrlKey && !event.metaKey && !event.altKey : true)
+      ) {
         if (armed || hasRequiredModifiers) {
           disarm();
           event.preventDefault();
-          onMatchRef.current(event);
+          handleMatch(event);
+          return;
+        }
+        if (singleKey) {
+          event.preventDefault();
+          handleMatch(event);
           return;
         }
       }
@@ -54,7 +64,7 @@ export function useKeyboardSequence(key: string, onMatch: (event: KeyboardEvent)
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", disarm);
     };
-  }, [key]);
+  }, [key, singleKey]);
 }
 
 function isTextEntryTarget(target: EventTarget | null): boolean {

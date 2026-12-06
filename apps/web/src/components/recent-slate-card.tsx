@@ -60,7 +60,7 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
     <figure
       ref={previewRef}
       aria-label={`Canvas preview with ${slate.previewNodes.length} visible ${slate.previewNodes.length === 1 ? "note" : "notes"}`}
-      className="bg-paper border-line relative h-36 overflow-hidden rounded-t-[inherit] border-b"
+      className="bg-paper from-line border-line relative h-36 overflow-hidden rounded-t-[inherit] border-b bg-radial from-[1px] to-transparent to-[1.1px] bg-size-[6px_6px]"
     >
       {slate.previewNodes.length ? (
         <div aria-hidden="true" className="absolute inset-0">

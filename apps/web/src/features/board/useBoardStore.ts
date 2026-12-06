@@ -16,13 +16,16 @@ interface BoardState {
   nodes: Record<string, CanvasNode>;
   edges: Record<string, CanvasEdge>;
   selectedNodeId: string | null;
+  selectedEdgeId: string | null;
   editingNodeId: string | null;
+  pendingEdgeSourceId: string | null;
   activeTool: BoardTool;
   pendingDeleteNodeId: string | null;
   unsavedNodeIds: Set<string>;
   remoteDeletedNodeIds: Set<string>;
   persistedNodeIds: Set<string>;
   remotePreviewNodeIds: Set<string>;
+  remoteEdgeChangeIds: Set<string>;
 
   // Snapshot buffer for optimistic rollbacks when WebSockets/API fail
   pendingSnapshots: Record<string, CanvasNode>;
@@ -30,6 +33,9 @@ interface BoardState {
   // Actions
   hydrateBoard: (slateId: string, nodes: CanvasNode[], edges: CanvasEdge[]) => void;
   mergeRemoteNodes: (nodes: CanvasNode[]) => void;
+  mergeRemoteEdges: (edges: CanvasEdge[]) => void;
+  applyRemoteEdgeMutation: (edgeId: string, edge: CanvasEdge | null) => void;
+  acknowledgeRemoteEdgeMutation: (edgeId: string) => void;
   acknowledgeRemoteDeletion: (nodeId: string) => void;
   removeRemoteNode: (nodeId: string) => void;
   applyRemotePreview: (
@@ -39,6 +45,12 @@ interface BoardState {
   acknowledgeRemotePreview: (nodeId: string) => void;
   setActiveTool: (tool: BoardTool) => void;
   selectNode: (nodeId: string | null) => void;
+  selectEdge: (edgeId: string | null) => void;
+  startConnecting: (nodeId: string) => void;
+  cancelConnecting: () => void;
+  createEdge: (sourceNodeId: string, targetNodeId: string) => CanvasEdge | null;
+  updateEdgeLabel: (edgeId: string, label: string | undefined) => void;
+  deleteEdge: (edgeId: string) => void;
   setEditingNode: (nodeId: string | null) => void;
   requestDeleteNode: (nodeId: string) => void;
   clearPendingDelete: () => void;
@@ -59,13 +71,16 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   nodes: {},
   edges: {},
   selectedNodeId: null,
+  selectedEdgeId: null,
   editingNodeId: null,
+  pendingEdgeSourceId: null,
   activeTool: "select",
   pendingDeleteNodeId: null,
   unsavedNodeIds: new Set(),
   remoteDeletedNodeIds: new Set(),
   persistedNodeIds: new Set(),
   remotePreviewNodeIds: new Set(),
+  remoteEdgeChangeIds: new Set(),
   pendingSnapshots: {},
 
   hydrateBoard: (slateId, nodesList, edgesList) => {
@@ -84,17 +99,47 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       nodes,
       edges,
       selectedNodeId: null,
+      selectedEdgeId: null,
       editingNodeId: null,
+      pendingEdgeSourceId: null,
       pendingDeleteNodeId: null,
       unsavedNodeIds: new Set(),
       remoteDeletedNodeIds: new Set(),
       persistedNodeIds: new Set(nodesList.map((node) => node.id)),
       remotePreviewNodeIds: new Set(),
+      remoteEdgeChangeIds: new Set(),
       pendingSnapshots: {},
     });
   },
 
-  setActiveTool: (tool) => set({ activeTool: tool, editingNodeId: null }),
+  setActiveTool: (tool) =>
+    set({ activeTool: tool, editingNodeId: null, pendingEdgeSourceId: null }),
+
+  mergeRemoteEdges: (edgesList) => {
+    const edges: Record<string, CanvasEdge> = {};
+    for (const edge of edgesList) edges[edge.id] = edge;
+    set((state) => ({
+      edges,
+      selectedEdgeId:
+        state.selectedEdgeId && edges[state.selectedEdgeId] ? state.selectedEdgeId : null,
+    }));
+  },
+
+  applyRemoteEdgeMutation: (edgeId, edge) =>
+    set((state) => {
+      const edges = { ...state.edges };
+      if (edge) edges[edgeId] = edge;
+      else delete edges[edgeId];
+      return {
+        edges,
+        selectedEdgeId: state.selectedEdgeId === edgeId && !edge ? null : state.selectedEdgeId,
+        remoteEdgeChangeIds: new Set([...state.remoteEdgeChangeIds, edgeId]),
+      };
+    }),
+  acknowledgeRemoteEdgeMutation: (edgeId) =>
+    set((state) => ({
+      remoteEdgeChangeIds: new Set([...state.remoteEdgeChangeIds].filter((id) => id !== edgeId)),
+    })),
 
   mergeRemoteNodes: (incomingNodes) =>
     set((state) => {
@@ -126,7 +171,15 @@ export const useBoardStore = create<BoardState>((set, get) => ({
         }
       }
       return changed || persistedNodeIds.size !== state.persistedNodeIds.size
-        ? { nodes, remoteDeletedNodeIds, persistedNodeIds }
+        ? {
+            nodes,
+            remoteDeletedNodeIds,
+            persistedNodeIds,
+            pendingEdgeSourceId:
+              state.pendingEdgeSourceId && nodes[state.pendingEdgeSourceId]
+                ? state.pendingEdgeSourceId
+                : null,
+          }
         : state;
     }),
 
@@ -140,10 +193,20 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       if (!state.nodes[nodeId]) return state;
       const nodes = { ...state.nodes };
       delete nodes[nodeId];
+      const edges = Object.fromEntries(
+        Object.entries(state.edges).filter(
+          ([, edge]) => edge.sourceNodeId !== nodeId && edge.targetNodeId !== nodeId,
+        ),
+      );
       return {
         nodes,
+        edges,
+        selectedEdgeId:
+          state.selectedEdgeId && edges[state.selectedEdgeId] ? state.selectedEdgeId : null,
         selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
         editingNodeId: state.editingNodeId === nodeId ? null : state.editingNodeId,
+        pendingEdgeSourceId:
+          state.pendingEdgeSourceId === nodeId ? null : state.pendingEdgeSourceId,
         remoteDeletedNodeIds: new Set([...state.remoteDeletedNodeIds, nodeId]),
         persistedNodeIds: new Set([...state.persistedNodeIds].filter((id) => id !== nodeId)),
       };
@@ -167,13 +230,71 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   selectNode: (nodeId) =>
     set((state) => ({
       selectedNodeId: nodeId,
+      selectedEdgeId: null,
       // Exit text editing if clicking a different note or empty canvas
       editingNodeId: state.editingNodeId === nodeId ? state.editingNodeId : null,
     })),
 
+  selectEdge: (edgeId) =>
+    set({ selectedEdgeId: edgeId, selectedNodeId: null, editingNodeId: null }),
+  // Remember the starting note until the user picks another note or presses Escape.
+  startConnecting: (nodeId) =>
+    set({
+      activeTool: "connect",
+      pendingEdgeSourceId: nodeId,
+      selectedNodeId: nodeId,
+      selectedEdgeId: null,
+      editingNodeId: null,
+    }),
+  cancelConnecting: () => set({ pendingEdgeSourceId: null, activeTool: "select" }),
+  createEdge: (sourceNodeId, targetNodeId) => {
+    const state = get();
+    // A note cannot point to itself, and the same arrow should appear only once.
+    if (sourceNodeId === targetNodeId) return null;
+    if (
+      Object.values(state.edges).some(
+        (edge) => edge.sourceNodeId === sourceNodeId && edge.targetNodeId === targetNodeId,
+      )
+    )
+      return null;
+    // A stable random ID lets offline retries refer to the same connection every time.
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    const edge: CanvasEdge = { id, slateId: state.slateId ?? "local", sourceNodeId, targetNodeId };
+    set((current) => ({
+      edges: { ...current.edges, [id]: edge },
+      selectedEdgeId: id,
+      selectedNodeId: null,
+      pendingEdgeSourceId: null,
+      activeTool: "select",
+    }));
+    return edge;
+  },
+  updateEdgeLabel: (edgeId, label) =>
+    set((state) => {
+      const edge = state.edges[edgeId];
+      if (!edge) return state;
+      const next = { ...edge };
+      if (label?.trim()) next.label = label.trim();
+      else delete next.label;
+      return { edges: { ...state.edges, [edgeId]: next } };
+    }),
+  deleteEdge: (edgeId) =>
+    set((state) => {
+      if (!state.edges[edgeId]) return state;
+      const edges = { ...state.edges };
+      delete edges[edgeId];
+      return {
+        edges,
+        selectedEdgeId: state.selectedEdgeId === edgeId ? null : state.selectedEdgeId,
+      };
+    }),
+
   setEditingNode: (nodeId) =>
     set({
       selectedNodeId: nodeId,
+      selectedEdgeId: null,
       editingNodeId: nodeId,
     }),
 
@@ -316,8 +437,14 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       return {
         nodes: remainingNodes,
         edges: remainingEdges,
+        selectedEdgeId:
+          state.selectedEdgeId && !remainingEdges[state.selectedEdgeId]
+            ? null
+            : state.selectedEdgeId,
         selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
         editingNodeId: state.editingNodeId === nodeId ? null : state.editingNodeId,
+        pendingEdgeSourceId:
+          state.pendingEdgeSourceId === nodeId ? null : state.pendingEdgeSourceId,
         pendingDeleteNodeId: null,
         unsavedNodeIds: new Set([...state.unsavedNodeIds].filter((id) => id !== nodeId)),
       };

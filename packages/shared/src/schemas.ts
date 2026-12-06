@@ -133,6 +133,9 @@ export const BoardActivitySchema = z.object({
     "note.resized",
     "note.deleted",
     "note.restored",
+    "edge.created",
+    "edge.updated",
+    "edge.deleted",
   ]),
   nodeId: z.string(),
   summary: z.string(),
@@ -151,8 +154,63 @@ export type BoardActivity = z.infer<typeof BoardActivitySchema>;
 export const BoardUndoResultSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("node"), node: CanvasNodeSchema, message: z.string() }),
   z.object({ kind: z.literal("deleted"), nodeId: z.string(), message: z.string() }),
+  z.object({
+    kind: z.literal("edge"),
+    edge: CanvasEdgeSchema.nullable(),
+    edgeId: z.string(),
+    message: z.string(),
+  }),
 ]);
 export type BoardUndoResult = z.infer<typeof BoardUndoResultSchema>;
+
+export const BoardMutationSchema = z.discriminatedUnion("entity", [
+  // Keep saves small and reject empty edits before they reach the board history.
+  z.object({
+    entity: z.literal("node"),
+    mutationId: z.string().min(1),
+    change: z.discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("create"),
+        node: CanvasNodeSchema.omit({ version: true, updatedAt: true }).extend({
+          id: z.string().min(1),
+        }),
+      }),
+      z.object({
+        kind: z.literal("update"),
+        nodeId: z.string().min(1),
+        version: z.number().int().nonnegative(),
+        changes: z
+          .object({
+            content: z.string().optional(),
+            tone: NodeToneSchema.optional(),
+            position: PointSchema.optional(),
+            dimensions: DimensionsSchema.optional(),
+          })
+          .refine((value) => Object.keys(value).length > 0),
+      }),
+      z.object({
+        kind: z.literal("delete"),
+        nodeId: z.string().min(1),
+        version: z.number().int().nonnegative(),
+      }),
+    ]),
+  }),
+  z.object({
+    entity: z.literal("edge"),
+    mutationId: z.string().min(1),
+    // Connections are one-way: these actions create, rename, or remove an arrow.
+    change: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("create"), edge: CanvasEdgeSchema }),
+      z.object({
+        kind: z.literal("update"),
+        edgeId: z.string().min(1),
+        label: z.string().trim().max(MAX_EDGE_LABEL_LENGTH).nullable(),
+      }),
+      z.object({ kind: z.literal("delete"), edgeId: z.string().min(1) }),
+    ]),
+  }),
+]);
+export type BoardMutation = z.infer<typeof BoardMutationSchema>;
 
 export const SlateSummarySchema = SlateMetaSchema.extend({
   createdAt: z.iso.datetime(),
