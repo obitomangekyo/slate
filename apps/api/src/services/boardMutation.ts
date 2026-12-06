@@ -117,7 +117,7 @@ async function applyOnSlate(
       const updated = await CanvasNodeModel.findOneAndUpdate(
         { _id: change.nodeId, slateId, version: change.version },
         { $set: { ...change.changes, updatedBy: actor.id }, $inc: { version: 1 } },
-        { new: true },
+        { returnDocument: "after" },
       ).lean();
       if (!updated)
         throw new HttpError(409, "This note changed elsewhere. Refresh the board and try again.");
@@ -247,7 +247,7 @@ async function applyOnSlate(
             ...(change.edge.label && { label: change.edge.label }),
           },
         },
-        { upsert: true, new: true, runValidators: true },
+        { upsert: true, returnDocument: "after", runValidators: true },
       ).lean();
       if (
         !created ||

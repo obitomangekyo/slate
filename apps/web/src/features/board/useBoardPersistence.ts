@@ -15,6 +15,7 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
   const performFlushDirtyNodes = useCallback(async () => {
     let savedAll = true;
     const dirtyNodes = [...dirtyNodesRef.current];
+    if (dirtyNodes.length > 0) useBoardStore.getState().setNodeSaving(true);
     const pendingSaves: Promise<void>[] = [];
     dirtyNodesRef.current.clear();
 
@@ -90,6 +91,9 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
 
     // The chain above preserves write order; this only waits for the completed batch.
     await Promise.all(pendingSaves);
+    const store = useBoardStore.getState();
+    if (!savedAll) store.setHasQueuedChanges(true);
+    if (dirtyNodesRef.current.size === 0) store.setNodeSaving(false);
     return savedAll;
   }, [actorId, slateId]);
 
@@ -130,7 +134,14 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
           useBoardStore.getState().acknowledgeRemotePreview(nodeId);
           continue;
         }
-        const saved = baselineRef.current.get(nodeId);
+        let saved = baselineRef.current.get(nodeId);
+        if (saved && state.collaborativeNodeIds.has(nodeId) && saved.content !== node.content) {
+          // Yjs has already durably merged this text through the collaboration
+          // channel. Keep it in the local cache without sending a competing
+          // version-checked note mutation for every editor transaction.
+          saved = { ...saved, content: node.content };
+          baselineRef.current.set(nodeId, saved);
+        }
         if (!saved && !state.unsavedNodeIds.has(nodeId)) continue;
         if (saved && node.version > saved.version) {
           // This version came from the server, so update the baseline without echoing it back.
@@ -157,6 +168,7 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
         )
           continue;
         dirtyNodesRef.current.set(nodeId, node);
+        useBoardStore.getState().setNodeSaving(true);
         scheduleFlush();
       }
 
@@ -168,6 +180,7 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
           continue;
         }
         dirtyNodesRef.current.set(nodeId, null);
+        useBoardStore.getState().setNodeSaving(true);
         scheduleFlush();
       }
     });

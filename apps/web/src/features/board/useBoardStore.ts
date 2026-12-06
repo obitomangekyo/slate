@@ -10,6 +10,7 @@ import { create } from "zustand";
 import { sanitizeNoteContent } from "#/features/board/note-content";
 
 export type BoardTool = "select" | "pan" | "note" | "connect";
+export type BoardNetworkState = "connecting" | "connected" | "offline" | "reconnecting";
 
 interface BoardState {
   slateId: string | null;
@@ -26,6 +27,12 @@ interface BoardState {
   persistedNodeIds: Set<string>;
   remotePreviewNodeIds: Set<string>;
   remoteEdgeChangeIds: Set<string>;
+  collaborativeNodeIds: Set<string>;
+  networkState: BoardNetworkState;
+  isNodeSaving: boolean;
+  isEdgeSaving: boolean;
+  pendingSyncOperations: number;
+  hasQueuedChanges: boolean;
 
   // Snapshot buffer for optimistic rollbacks when WebSockets/API fail
   pendingSnapshots: Record<string, CanvasNode>;
@@ -58,6 +65,13 @@ interface BoardState {
   createNote: (position: Point, tone?: NodeTone) => CanvasNode;
   moveNode: (nodeId: string, position: Point) => void;
   updateNodeContent: (nodeId: string, content: string) => void;
+  setNodeCollaborating: (nodeId: string, collaborating: boolean) => void;
+  setNetworkState: (networkState: BoardNetworkState) => void;
+  setNodeSaving: (isSaving: boolean) => void;
+  setEdgeSaving: (isSaving: boolean) => void;
+  beginSyncOperation: () => void;
+  finishSyncOperation: () => void;
+  setHasQueuedChanges: (hasQueuedChanges: boolean) => void;
   updateNodeTone: (nodeId: string, tone: NodeTone) => void;
   resizeNode: (nodeId: string, dimensions: Dimensions) => void;
   setNodeServerVersion: (nodeId: string, version: number, updatedAt: string) => void;
@@ -81,6 +95,12 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   persistedNodeIds: new Set(),
   remotePreviewNodeIds: new Set(),
   remoteEdgeChangeIds: new Set(),
+  collaborativeNodeIds: new Set(),
+  networkState: "connecting",
+  isNodeSaving: false,
+  isEdgeSaving: false,
+  pendingSyncOperations: 0,
+  hasQueuedChanges: false,
   pendingSnapshots: {},
 
   hydrateBoard: (slateId, nodesList, edgesList) => {
@@ -108,6 +128,12 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       persistedNodeIds: new Set(nodesList.map((node) => node.id)),
       remotePreviewNodeIds: new Set(),
       remoteEdgeChangeIds: new Set(),
+      collaborativeNodeIds: new Set(),
+      networkState: "connecting",
+      isNodeSaving: false,
+      isEdgeSaving: false,
+      pendingSyncOperations: 0,
+      hasQueuedChanges: false,
       pendingSnapshots: {},
     });
   },
@@ -367,6 +393,23 @@ export const useBoardStore = create<BoardState>((set, get) => ({
         },
       };
     }),
+
+  setNodeCollaborating: (nodeId, collaborating) =>
+    set((state) => {
+      const collaborativeNodeIds = new Set(state.collaborativeNodeIds);
+      if (collaborating) collaborativeNodeIds.add(nodeId);
+      else collaborativeNodeIds.delete(nodeId);
+      return { collaborativeNodeIds };
+    }),
+
+  setNetworkState: (networkState) => set({ networkState }),
+  setNodeSaving: (isNodeSaving) => set({ isNodeSaving }),
+  setEdgeSaving: (isEdgeSaving) => set({ isEdgeSaving }),
+  beginSyncOperation: () =>
+    set((state) => ({ pendingSyncOperations: state.pendingSyncOperations + 1 })),
+  finishSyncOperation: () =>
+    set((state) => ({ pendingSyncOperations: Math.max(0, state.pendingSyncOperations - 1) })),
+  setHasQueuedChanges: (hasQueuedChanges) => set({ hasQueuedChanges }),
 
   updateNodeTone: (nodeId, tone) =>
     set((state) => {

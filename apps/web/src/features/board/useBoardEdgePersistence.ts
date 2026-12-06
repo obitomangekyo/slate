@@ -13,19 +13,27 @@ export function useBoardEdgePersistence(slateId: string, actorId: string | null,
   useEffect(() => {
     if (!canEdit || !actorId) return;
     let previous = { ...useBoardStore.getState().edges };
+    let pendingSaves = 0;
     const persist = (change: Parameters<typeof sendBoardEdgeChange>[0]) => {
+      pendingSaves += 1;
+      useBoardStore.getState().setEdgeSaving(true);
       chainRef.current = chainRef.current
         .then(() => sendBoardEdgeChange(change))
         .then(
           () => undefined,
           () => {
+            useBoardStore.getState().setHasQueuedChanges(true);
             toastManager.add({
               type: "error",
               title: "Connection saved on this device",
               description: "It will sync when the board reconnects.",
             });
           },
-        );
+        )
+        .finally(() => {
+          pendingSaves -= 1;
+          if (pendingSaves === 0) useBoardStore.getState().setEdgeSaving(false);
+        });
     };
     const unsubscribe = useBoardStore.subscribe((state) => {
       const next = state.edges;
