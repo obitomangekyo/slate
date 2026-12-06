@@ -5,7 +5,7 @@ import { KEYBOARD_SEQUENCE_TIMEOUT_MS } from "#/lib/keyboard-shortcuts";
 
 export function KeyboardChordHint() {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const expectedKey = pathname === "/" ? "S" : pathname.startsWith("/s/") ? "N" : null;
+  const expectedKey = pathname === "/" ? "S" : null;
   const [hint, setHint] = useState<{ pathname: string; key: string } | null>(null);
 
   useEffect(() => {

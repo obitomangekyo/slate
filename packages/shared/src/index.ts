@@ -39,6 +39,8 @@ export {
 export {
   type BoardActivity,
   BoardActivitySchema,
+  type BoardMutation,
+  BoardMutationSchema,
   type BoardUndoResult,
   BoardUndoResultSchema,
   type CanvasEdge,

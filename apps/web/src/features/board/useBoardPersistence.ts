@@ -3,12 +3,7 @@ import { useDebouncedCallback } from "@tanstack/react-pacer";
 import { useCallback, useEffect, useRef } from "react";
 import { toastManager } from "#/components/ui/toast";
 import { useBoardStore } from "#/features/board/useBoardStore";
-import {
-  cacheBoardItems,
-  flushQueuedBoardChanges,
-  queueBoardChange,
-  sendBoardChange,
-} from "#/lib/board-cache";
+import { cacheBoardItems, queueBoardChange, sendBoardChange } from "#/lib/board-cache";
 
 // Keep the latest known server versions between renders so offline writes can be replayed safely.
 export function useBoardPersistence(slateId: string, actorId: string | null, canEdit: boolean) {
@@ -117,25 +112,6 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
     { wait: 700 },
   );
 
-  const syncQueuedChanges = useCallback(async () => {
-    try {
-      if (!actorId) return;
-      const savedNodes = await flushQueuedBoardChanges(slateId, actorId);
-      for (const node of savedNodes) {
-        baselineRef.current.set(node.id, node);
-        useBoardStore.getState().setNodeServerVersion(node.id, node.version, node.updatedAt);
-        useBoardStore.getState().markNodeSaved(node.id);
-      }
-    } catch {
-      // A failed request stays in IndexedDB; never discard the user's last local copy.
-      toastManager.add({
-        type: "error",
-        title: "Some changes still need to sync",
-        description: "They remain saved on this device and will retry when the board reconnects.",
-      });
-    }
-  }, [actorId, slateId]);
-
   useEffect(() => {
     if (!canEdit || !actorId) return;
     baselineRef.current = new Map(
@@ -196,17 +172,12 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
       }
     });
 
-    const handleReconnect = () => syncQueuedChanges();
-    window.addEventListener("online", handleReconnect);
-    syncQueuedChanges();
-
     return () => {
       unsubscribe();
-      window.removeEventListener("online", handleReconnect);
       // Keep the local snapshot even if the component closes before the debounce fires.
       flushDirtyNodes();
     };
-  }, [actorId, canEdit, flushDirtyNodes, scheduleFlush, slateId, syncQueuedChanges]);
+  }, [actorId, canEdit, flushDirtyNodes, scheduleFlush, slateId]);
 
   return flushDirtyNodes;
 }

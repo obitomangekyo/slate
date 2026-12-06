@@ -46,7 +46,6 @@ export function useSlatesPresence(slateIds: string[]) {
     ({ slateId }: { slateId: string }) => {
       if (!desiredIdsRef.current.includes(slateId)) return;
       queryClient.invalidateQueries({ queryKey: ["slates", "pages"] });
-      queryClient.invalidateQueries({ queryKey: ["slates"] });
     },
     [queryClient],
   );
