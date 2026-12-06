@@ -1,12 +1,22 @@
 import type { Server as HttpServer } from "node:http";
-import { BoardMutationSchema, DimensionsSchema, PointSchema } from "@slate/shared";
+import {
+  BoardMutationSchema,
+  DimensionsSchema,
+  MAX_NOTE_CONTENT_LENGTH,
+  PointSchema,
+} from "@slate/shared";
 import { Server } from "socket.io";
 import { z } from "zod";
 import { env } from "#/env";
 import { ACCESS_COOKIE_NAME, verifyAccessToken } from "#/lib/auth";
+import { CanvasNodeModel } from "#/models/node";
 import { SlateModel } from "#/models/slate";
 import { applyBoardMutationOnSlate } from "#/services/boardMutation";
 import { stepBoardHistory } from "#/services/boardUndo";
+import {
+  applyNoteCollaborationUpdate,
+  loadNoteCollaborationState,
+} from "#/services/noteCollaboration";
 
 interface BoardClientEvents {
   "board:join": (
@@ -29,6 +39,25 @@ interface BoardClientEvents {
   ) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
+  "note:collaboration:join": (
+    request: { slateId: string; nodeId: string },
+    acknowledge: (result: {
+      ok: boolean;
+      state?: Uint8Array | null;
+      shouldSeed?: boolean;
+      message?: string;
+    }) => void,
+  ) => void;
+  "note:collaboration:leave": (request: { slateId: string; nodeId: string }) => void;
+  "note:collaboration:update": (
+    request: {
+      slateId: string;
+      nodeId: string;
+      update: Uint8Array;
+      content: string;
+    },
+    acknowledge: (result: { ok: boolean; message?: string }) => void,
+  ) => void;
 }
 
 interface BoardServerEvents {
@@ -43,6 +72,13 @@ interface BoardServerEvents {
   }) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence": (presence: SlatePresence) => void;
+  "note:collaboration:update": (message: {
+    slateId: string;
+    nodeId: string;
+    update: Uint8Array;
+    content: string;
+  }) => void;
+  "note:collaboration:seed:released": (message: { slateId: string; nodeId: string }) => void;
 }
 
 interface BoardSocketData {
@@ -51,6 +87,7 @@ interface BoardSocketData {
   presenceStatus: SlatePresenceStatus;
   joinedSlateIds: string[];
   editorSlateIds: string[];
+  collaborationSeedNodeIds: string[];
 }
 
 type SlatePresenceStatus = "active" | "away";
@@ -109,6 +146,7 @@ export function attachBoardRealtime(httpServer: HttpServer) {
       socket.data.presenceStatus = "active";
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
+      socket.data.collaborationSeedNodeIds = [];
       next();
     } catch (error) {
       next(error instanceof Error ? error : new Error("Socket authentication failed."));
@@ -205,6 +243,107 @@ export function attachBoardRealtime(httpServer: HttpServer) {
       socket.to(boardRoom(preview.data.slateId)).emit("board:preview", preview.data);
     });
 
+    socket.on("note:collaboration:join", async ({ slateId, nodeId }, acknowledge) => {
+      try {
+        if (!socket.data.joinedSlateIds.includes(slateId)) {
+          acknowledge({ ok: false, message: "Join this board before opening a shared note." });
+          return;
+        }
+        const node = await CanvasNodeModel.findOne({ _id: nodeId, slateId })
+          .select("collaborationState collaborationSeedOwner")
+          .lean();
+        if (!node) {
+          acknowledge({ ok: false, message: "Note not found." });
+          return;
+        }
+        if (node.collaborationState) {
+          acknowledge({ ok: true, state: new Uint8Array(node.collaborationState) });
+          return;
+        }
+        // Only one editor seeds legacy HTML into Yjs; other editors wait for that
+        // initial update instead of inserting duplicate copies into the CRDT.
+        const claim = await CanvasNodeModel.findOneAndUpdate(
+          { _id: nodeId, slateId, collaborationState: null, collaborationSeedOwner: null },
+          { $set: { collaborationSeedOwner: socket.id } },
+          { returnDocument: "after" },
+        )
+          .select("_id")
+          .lean();
+        const latestState = await loadNoteCollaborationState(slateId, nodeId);
+        const shouldSeed = Boolean(claim && socket.data.editorSlateIds.includes(slateId));
+        if (shouldSeed) {
+          socket.data.collaborationSeedNodeIds = [
+            ...socket.data.collaborationSeedNodeIds,
+            `${slateId}:${nodeId}`,
+          ];
+        }
+        acknowledge({ ok: true, state: latestState, shouldSeed });
+      } catch {
+        acknowledge({ ok: false, message: "Could not open shared note." });
+      }
+    });
+
+    socket.on("note:collaboration:update", async (request, acknowledge) => {
+      const parsed = NoteCollaborationUpdateSchema.safeParse(request);
+      if (
+        !parsed.success ||
+        !socket.data.joinedSlateIds.includes(parsed.data.slateId) ||
+        !socket.data.editorSlateIds.includes(parsed.data.slateId)
+      ) {
+        acknowledge({ ok: false, message: "Editor access is required to sync this note." });
+        return;
+      }
+      const seedKey = `${parsed.data.slateId}:${parsed.data.nodeId}`;
+      try {
+        const nodeState = await loadNoteCollaborationState(parsed.data.slateId, parsed.data.nodeId);
+        if (!nodeState && !socket.data.collaborationSeedNodeIds.includes(seedKey)) return;
+        const mergedState = await applyNoteCollaborationUpdate({
+          ...parsed.data,
+          actorId: socket.data.userId ?? "",
+        });
+        socket.data.collaborationSeedNodeIds = socket.data.collaborationSeedNodeIds.filter(
+          (id) => id !== seedKey,
+        );
+        await CanvasNodeModel.updateOne(
+          { _id: parsed.data.nodeId, slateId: parsed.data.slateId },
+          { $set: { collaborationSeedOwner: null } },
+        );
+        // Broadcast only after MongoDB accepts the CRDT update, so collaborators
+        // never observe a change that the server has not durably merged.
+        socket.to(boardRoom(parsed.data.slateId)).emit("note:collaboration:update", {
+          ...parsed.data,
+          update: new Uint8Array(mergedState),
+        });
+        acknowledge({ ok: true });
+      } catch {
+        // The next reconnect sends the local Yjs state again; updates are idempotent.
+        acknowledge({ ok: false, message: "Could not sync this note yet." });
+      }
+    });
+
+    socket.on("note:collaboration:leave", async ({ slateId, nodeId }) => {
+      const key = `${slateId}:${nodeId}`;
+      if (!socket.data.collaborationSeedNodeIds.includes(key)) return;
+      socket.data.collaborationSeedNodeIds = socket.data.collaborationSeedNodeIds.filter(
+        (id) => id !== key,
+      );
+      const result = await CanvasNodeModel.updateOne(
+        {
+          _id: nodeId,
+          slateId,
+          collaborationState: null,
+          collaborationSeedOwner: socket.id,
+        },
+        { $set: { collaborationSeedOwner: null } },
+      );
+      if (result.modifiedCount) {
+        boardIo?.to(boardRoom(slateId)).emit("note:collaboration:seed:released", {
+          slateId,
+          nodeId,
+        });
+      }
+    });
+
     socket.on("board:mutation", async (request, acknowledge) => {
       try {
         // Only clients already in this board room may save through its live connection.
@@ -288,16 +427,48 @@ export function attachBoardRealtime(httpServer: HttpServer) {
       }
     });
 
-    socket.on("disconnect", () => {
+    socket.on("disconnect", async () => {
       const joinedSlateIds = [...socket.data.joinedSlateIds];
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
+      const releasedSeeds = await Promise.all(
+        socket.data.collaborationSeedNodeIds.map(async (key) => {
+          const [slateId, nodeId] = key.split(":");
+          if (!slateId || !nodeId) return null;
+          const result = await CanvasNodeModel.updateOne(
+            {
+              _id: nodeId,
+              slateId,
+              collaborationState: null,
+              collaborationSeedOwner: socket.id,
+            },
+            { $set: { collaborationSeedOwner: null } },
+          );
+          return result.modifiedCount ? { slateId, nodeId } : null;
+        }),
+      );
+      for (const releasedSeed of releasedSeeds) {
+        if (releasedSeed) {
+          boardIo?.to(boardRoom(releasedSeed.slateId)).emit("note:collaboration:seed:released", {
+            slateId: releasedSeed.slateId,
+            nodeId: releasedSeed.nodeId,
+          });
+        }
+      }
+      socket.data.collaborationSeedNodeIds = [];
       for (const slateId of joinedSlateIds) publishBoardPresence(slateId);
     });
   });
 
   return boardIo;
 }
+
+const NoteCollaborationUpdateSchema = z.object({
+  slateId: z.string().min(1),
+  nodeId: z.string().regex(/^[a-f\d]{24}$/i),
+  update: z.instanceof(Uint8Array),
+  content: z.string().max(MAX_NOTE_CONTENT_LENGTH),
+});
 
 // Save the board's activity time before notifying clients so lists sort by actual board work.
 export async function publishBoardChanged(slateId: string) {

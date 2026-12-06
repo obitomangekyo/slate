@@ -6,13 +6,18 @@ import { Kbd } from "#/components/ui/kbd";
 import { ScrollArea, type ScrollBarOrientation } from "#/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { BoardActivityPopover } from "#/features/board/board-activity-popover";
+import { BoardPresence } from "#/features/board/board-presence";
+import { BoardSyncIndicator } from "#/features/board/board-sync-indicator";
 import { useBoardStore } from "#/features/board/useBoardStore";
+import type { SlatePresence } from "#/lib/board-socket";
 
 const TOOLBAR_SCROLLBARS: ScrollBarOrientation[] = ["horizontal"];
 
 // Keep the board's everyday tools and its shared activity trail together in one floating dock.
 export function BoardToolbar({
   slateId,
+  actorId,
+  presenceUsers,
   canEdit,
   canViewHistory,
   onUndoHistory,
@@ -23,6 +28,8 @@ export function BoardToolbar({
   onResetZoom,
 }: {
   slateId: string;
+  actorId: string | null;
+  presenceUsers: SlatePresence["users"];
   canEdit: boolean;
   canViewHistory: boolean;
   onUndoHistory: () => void;
@@ -34,6 +41,7 @@ export function BoardToolbar({
 }) {
   const activeTool = useBoardStore((state) => state.activeTool);
   const setActiveTool = useBoardStore((state) => state.setActiveTool);
+  const hasOtherCollaborators = presenceUsers.some((user) => user.userId !== actorId);
   const chooseSelectTool = useCallback(() => setActiveTool("select"), [setActiveTool]);
   const chooseNoteTool = useCallback(() => setActiveTool("note"), [setActiveTool]);
 
@@ -147,6 +155,16 @@ export function BoardToolbar({
         <div className="flex w-max min-w-max flex-1 items-center gap-1 rounded-xs">
           {canEdit && (
             <>
+              <BoardSyncIndicator />
+              <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
+            </>
+          )}
+          <BoardPresence users={presenceUsers} actorId={actorId} />
+          {hasOtherCollaborators && (
+            <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
+          )}
+          {canEdit && (
+            <>
               <ButtonGroup aria-label="Board editing tools" className="gap-1">
                 <Tooltip>
                   <TooltipTrigger render={selectTrigger} />
@@ -182,8 +200,13 @@ export function BoardToolbar({
               <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
             </>
           )}
-          {canViewHistory && <BoardActivityPopover slateId={slateId} />}
-          <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
+          {canViewHistory && (
+            <>
+              <BoardActivityPopover slateId={slateId} />
+              <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
+            </>
+          )}
+
           <ButtonGroup aria-label="Canvas zoom" className="gap-0">
             <Tooltip>
               <TooltipTrigger render={zoomOutTrigger} />

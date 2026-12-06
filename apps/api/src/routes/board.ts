@@ -352,7 +352,7 @@ boardRouter.post(
         const changed = await CanvasNodeModel.findOneAndUpdate(
           { _id: body.nodeId, slateId, version: body.version },
           { $set: { ...body.changes, updatedBy: actor.id }, $inc: { version: 1 } },
-          { new: true },
+          { returnDocument: "after" },
         ).lean();
         if (!changed)
           return sendGeneralError(

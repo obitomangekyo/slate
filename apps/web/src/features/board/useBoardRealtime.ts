@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useIdle } from "react-use";
 import { useBoardStore } from "#/features/board/useBoardStore";
 import { flushQueuedBoardChanges, flushQueuedBoardEdgeChanges } from "#/lib/board-cache";
@@ -7,6 +7,7 @@ import {
   type BoardMutationApplied,
   type BoardPreview,
   boardSocket,
+  type SlatePresence,
   type SlatePresenceStatus,
 } from "#/lib/board-socket";
 
@@ -23,6 +24,7 @@ const PRESENCE_ACTIVITY_EVENTS = [
 // Join one board room and refresh its server snapshots only when a collaborator changes something.
 export function useBoardRealtime(slateId: string, actorId: string | null) {
   const queryClient = useQueryClient();
+  const [presence, setPresence] = useState<SlatePresence["users"]>([]);
   const isIdle = useIdle(PRESENCE_IDLE_TIMEOUT_MS, false, PRESENCE_ACTIVITY_EVENTS);
   const isIdleRef = useRef(isIdle);
   const sendPresenceStatusRef = useRef<(status: SlatePresenceStatus) => void>(() => undefined);
@@ -57,6 +59,21 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
     },
     [slateId],
   );
+  const applyNoteCollaboration = useCallback(
+    (message: { slateId: string; nodeId: string; content: string }) => {
+      if (message.slateId !== slateId) return;
+      const store = useBoardStore.getState();
+      store.setNodeCollaborating(message.nodeId, true);
+      store.updateNodeContent(message.nodeId, message.content);
+    },
+    [slateId],
+  );
+  const updatePresence = useCallback(
+    (nextPresence: SlatePresence) => {
+      if (nextPresence.slateId === slateId) setPresence(nextPresence.users);
+    },
+    [slateId],
+  );
   const applyBoardMutation = useCallback(
     (mutation: BoardMutationApplied) => {
       if (mutation.slateId !== slateId) return;
@@ -85,6 +102,10 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
   useEffect(() => {
     let isJoined = false;
     let currentPresenceStatus: SlatePresenceStatus | null = null;
+    const setNetworkState = useBoardStore.getState().setNetworkState;
+    setNetworkState(
+      !navigator.onLine ? "offline" : boardSocket.connected ? "reconnecting" : "connecting",
+    );
     const sendPresenceStatus = (status: SlatePresenceStatus) => {
       if (!isJoined || !boardSocket.connected || currentPresenceStatus === status) return;
       currentPresenceStatus = status;
@@ -94,41 +115,77 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
     const handleDisconnect = () => {
       isJoined = false;
       currentPresenceStatus = null;
+      setPresence([]);
+      setNetworkState(navigator.onLine ? "reconnecting" : "offline");
     };
 
     const joinBoard = () => {
       isJoined = false;
       boardSocket.emit("board:join", slateId, (result) => {
-        if (!result.ok) return;
+        if (!result.ok) {
+          setNetworkState(navigator.onLine ? "reconnecting" : "offline");
+          return;
+        }
         isJoined = true;
+        setNetworkState(navigator.onLine ? "connected" : "offline");
         sendPresenceStatus(isIdleRef.current ? "away" : "active");
         // Replay saved work only after the server has let this client into the board room.
         if (actorId) void syncQueuedBoardMutations(slateId, actorId);
       });
     };
+    const handleConnect = () => {
+      setNetworkState(navigator.onLine ? "reconnecting" : "offline");
+      joinBoard();
+    };
+    const handleOnline = () => {
+      setNetworkState("reconnecting");
+      if (boardSocket.connected) joinBoard();
+      else boardSocket.connect();
+    };
+    const handleOffline = () => setNetworkState("offline");
 
-    boardSocket.on("connect", joinBoard);
+    boardSocket.on("connect", handleConnect);
     boardSocket.on("disconnect", handleDisconnect);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
     boardSocket.on("board:changed", refreshBoardQueries);
+    boardSocket.on("board:presence", updatePresence);
     boardSocket.on("board:mutation:applied", applyBoardMutation);
     boardSocket.on("board:preview", applyBoardPreview);
+    boardSocket.on("note:collaboration:update", applyNoteCollaboration);
     if (boardSocket.connected) joinBoard();
     else boardSocket.connect();
 
     return () => {
       sendPresenceStatusRef.current = () => undefined;
-      boardSocket.off("connect", joinBoard);
+      boardSocket.off("connect", handleConnect);
       boardSocket.off("disconnect", handleDisconnect);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       boardSocket.off("board:changed", refreshBoardQueries);
+      boardSocket.off("board:presence", updatePresence);
       boardSocket.off("board:mutation:applied", applyBoardMutation);
       boardSocket.off("board:preview", applyBoardPreview);
+      boardSocket.off("note:collaboration:update", applyNoteCollaboration);
       boardSocket.emit("board:leave", slateId);
       boardSocket.disconnect();
     };
-  }, [actorId, applyBoardMutation, applyBoardPreview, refreshBoardQueries, slateId]);
+  }, [
+    actorId,
+    applyBoardMutation,
+    applyBoardPreview,
+    applyNoteCollaboration,
+    refreshBoardQueries,
+    slateId,
+    updatePresence,
+  ]);
+
+  return presence;
 }
 
 async function syncQueuedBoardMutations(slateId: string, actorId: string) {
+  const store = useBoardStore.getState();
+  store.beginSyncOperation();
   try {
     const savedNodes = await flushQueuedBoardChanges(slateId, actorId);
     for (const node of savedNodes) {
@@ -136,7 +193,11 @@ async function syncQueuedBoardMutations(slateId: string, actorId: string) {
       useBoardStore.getState().markNodeSaved(node.id);
     }
     await flushQueuedBoardEdgeChanges(slateId, actorId);
+    store.setHasQueuedChanges(false);
   } catch {
     // Failed mutations remain queued with their original mutation IDs for the next reconnect.
+    store.setHasQueuedChanges(true);
+  } finally {
+    store.finishSyncOperation();
   }
 }

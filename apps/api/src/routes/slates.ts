@@ -206,7 +206,7 @@ slatesRouter.post(
                       deliveryFailed: false,
                     },
                   },
-                  { upsert: true, new: true, setDefaultsOnInsert: true },
+                  { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
                 );
                 await sendSlateInvitation(
                   email,
@@ -737,7 +737,7 @@ slatesRouter.patch(
           const updatedSlate = await SlateModel.findOneAndUpdate(
             { _id: params.slateId, "collaborators.userId": params.userId },
             { $set: { "collaborators.$.role": body.role } },
-            { new: true },
+            { returnDocument: "after" },
           )
             .select("collaborators")
             .lean();
@@ -882,7 +882,7 @@ slatesRouter.patch(
           const updatedSlate = await SlateModel.findByIdAndUpdate(
             params.slateId,
             { $set: body },
-            { new: true },
+            { returnDocument: "after" },
           ).lean();
           if (!updatedSlate) throw new HttpError(404, "Slate not found");
 

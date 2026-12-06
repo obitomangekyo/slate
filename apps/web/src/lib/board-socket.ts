@@ -35,6 +35,25 @@ interface BoardClientEvents {
   ) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
+  "note:collaboration:join": (
+    request: { slateId: string; nodeId: string },
+    acknowledge: (result: {
+      ok: boolean;
+      state?: Uint8Array | null;
+      shouldSeed?: boolean;
+      message?: string;
+    }) => void,
+  ) => void;
+  "note:collaboration:leave": (request: { slateId: string; nodeId: string }) => void;
+  "note:collaboration:update": (
+    request: {
+      slateId: string;
+      nodeId: string;
+      update: Uint8Array;
+      content: string;
+    },
+    acknowledge: (result: { ok: boolean; message?: string }) => void,
+  ) => void;
 }
 
 interface BoardServerEvents {
@@ -42,6 +61,13 @@ interface BoardServerEvents {
   "board:mutation:applied": (message: BoardMutationApplied) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence": (presence: SlatePresence) => void;
+  "note:collaboration:update": (message: {
+    slateId: string;
+    nodeId: string;
+    update: Uint8Array;
+    content: string;
+  }) => void;
+  "note:collaboration:seed:released": (message: { slateId: string; nodeId: string }) => void;
 }
 
 export type BoardHistoryAcknowledgement =
