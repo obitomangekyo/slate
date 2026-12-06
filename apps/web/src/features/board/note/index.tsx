@@ -1,7 +1,7 @@
 import { type CanvasNode, MIN_NOTE_DIMENSIONS, NODE_TONES, type NodeTone } from "@slate/shared";
 import { cn } from "cn";
 import parse from "html-react-parser";
-import { DotsGrid3x3, Minus, Plus, Trash } from "iconoir-react";
+import { DotsGrid3x3, Link, Minus, Plus, Trash } from "iconoir-react";
 import {
   type ComponentProps,
   type KeyboardEvent,
@@ -74,6 +74,7 @@ interface NoteProps {
   panCameraByScreenDistance: (x: number, y: number) => void;
   canEdit: boolean;
   flushPendingChanges: () => Promise<boolean>;
+  pendingEdgeSourceId: string | null;
 }
 
 export const Note = memo(function Note({ nodeId, ...dragOptions }: NoteProps) {
@@ -88,6 +89,7 @@ const NoteCard = memo(function NoteCard({
   panCameraByScreenDistance,
   canEdit,
   flushPendingChanges,
+  pendingEdgeSourceId,
 }: {
   node: CanvasNode;
   screenToWorld: NoteProps["screenToWorld"];
@@ -95,6 +97,7 @@ const NoteCard = memo(function NoteCard({
   panCameraByScreenDistance: NoteProps["panCameraByScreenDistance"];
   canEdit: boolean;
   flushPendingChanges: () => Promise<boolean>;
+  pendingEdgeSourceId: string | null;
 }) {
   const nodeId = node.id;
   const isSelected = useBoardStore((state) => state.selectedNodeId === nodeId);
@@ -102,6 +105,10 @@ const NoteCard = memo(function NoteCard({
   const selectNode = useBoardStore((state) => state.selectNode);
   const setEditingNode = useBoardStore((state) => state.setEditingNode);
   const setActiveTool = useBoardStore((state) => state.setActiveTool);
+  const activeTool = useBoardStore((state) => state.activeTool);
+  const startConnecting = useBoardStore((state) => state.startConnecting);
+  const handleConnect = useCallback(() => startConnecting(nodeId), [nodeId, startConnecting]);
+  const createEdge = useBoardStore((state) => state.createEdge);
   const moveNode = useBoardStore((state) => state.moveNode);
   const resizeNode = useBoardStore((state) => state.resizeNode);
   const updateNodeContent = useBoardStore((state) => state.updateNodeContent);
@@ -210,6 +217,11 @@ const NoteCard = memo(function NoteCard({
   const handlePointerDown = useCallback(
     (event: PointerEvent<HTMLButtonElement>) => {
       event.stopPropagation();
+      // In connection mode, the next note click finishes the line instead of dragging the note.
+      if (activeTool === "connect" && pendingEdgeSourceId) {
+        createEdge(pendingEdgeSourceId, node.id);
+        return;
+      }
       selectNode(node.id);
       if (isEditing || !canEdit) return;
 
@@ -223,7 +235,18 @@ const NoteCard = memo(function NoteCard({
         offsetWorldY: pointerPosition.y - node.position.y,
       };
     },
-    [canEdit, isEditing, node.id, node.position.x, node.position.y, screenToWorld, selectNode],
+    [
+      activeTool,
+      canEdit,
+      createEdge,
+      isEditing,
+      node.id,
+      node.position.x,
+      node.position.y,
+      pendingEdgeSourceId,
+      screenToWorld,
+      selectNode,
+    ],
   );
 
   const handlePointerMove = useCallback((event: PointerEvent<HTMLButtonElement>) => {
@@ -359,7 +382,7 @@ const NoteCard = memo(function NoteCard({
       };
       resizeNode(node.id, dimensions);
       emitPreview({ dimensions }, true);
-      void flushPendingChanges();
+      flushPendingChanges();
     },
     [canEdit, emitPreview, flushPendingChanges, node.id, resizeNode],
   );
@@ -465,6 +488,7 @@ const NoteCard = memo(function NoteCard({
         <NoteToolbar
           nodeId={node.id}
           tone={node.tone}
+          onConnect={handleConnect}
           onResizeBy={resizeBy}
           className="z-30 col-start-1 row-start-1 -translate-y-full self-start"
         />
@@ -522,11 +546,13 @@ function edgePanVelocity(position: number, start: number, end: number): number {
 function NoteToolbar({
   nodeId,
   tone,
+  onConnect,
   onResizeBy,
   className,
 }: {
   nodeId: string;
   tone: NodeTone;
+  onConnect: () => void;
   onResizeBy: (delta: { width?: number; height?: number }) => void;
   className: string;
 }) {
@@ -565,6 +591,15 @@ function NoteToolbar({
           />
         ))}
       </ButtonGroup>
+      <button
+        type="button"
+        aria-label="Connect from this note"
+        title="Connect from this note (C)"
+        onClick={onConnect}
+        className="text-muted hover:bg-mineral/15 hover:text-mineral-dark focus-visible:outline-mineral grid size-11 cursor-pointer place-items-center rounded-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1"
+      >
+        <Link className="size-4" aria-hidden="true" />
+      </button>
       <Popover>
         <PopoverTrigger render={renderResizeOptionsTrigger} />
         <PopoverContent side="top" align="start" className="w-auto flex-row gap-1 p-1.5">

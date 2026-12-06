@@ -1,8 +1,9 @@
-import type { BoardUndoResult, Dimensions, Point } from "@slate/shared";
+import type { BoardMutation, BoardUndoResult, Dimensions, Point } from "@slate/shared";
 import { io, type Socket } from "socket.io-client";
 
 export interface BoardChangedMessage {
   slateId: string;
+  refreshBoard?: boolean;
 }
 
 export interface BoardPreview {
@@ -28,12 +29,17 @@ interface BoardClientEvents {
     request: { slateId: string; direction: "undo" | "redo" },
     acknowledge: (result: BoardHistoryAcknowledgement) => void,
   ) => void;
+  "board:mutation": (
+    request: { slateId: string; mutation: BoardMutation },
+    acknowledge: (result: BoardMutationAcknowledgement) => void,
+  ) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
 }
 
 interface BoardServerEvents {
   "board:changed": (message: BoardChangedMessage) => void;
+  "board:mutation:applied": (message: BoardMutationApplied) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence": (presence: SlatePresence) => void;
 }
@@ -41,6 +47,30 @@ interface BoardServerEvents {
 export type BoardHistoryAcknowledgement =
   | { ok: true; result: BoardUndoResult | { kind: "empty"; message: string } }
   | { ok: false; message: string };
+
+export type BoardMutationAcknowledgement =
+  | {
+      ok: true;
+      result: {
+        mutationId: string;
+        node?: import("@slate/shared").CanvasNode;
+        version?: number;
+        updatedAt?: string;
+        edge?: import("@slate/shared").CanvasEdge | null;
+        deletedNodeId?: string;
+        deletedEdgeId?: string;
+      };
+    }
+  | { ok: false; status: number; message: string };
+
+export type BoardMutationApplied = {
+  slateId: string;
+  mutationId: string;
+  node?: import("@slate/shared").CanvasNode;
+  edge?: import("@slate/shared").CanvasEdge | null;
+  deletedNodeId?: string;
+  deletedEdgeId?: string;
+};
 
 // One reconnecting socket is shared by the board, history panel, and offline-save queue.
 export const boardSocket: Socket<BoardServerEvents, BoardClientEvents> = io({

@@ -1,4 +1,9 @@
-import { CanvasNodeSchema, DEFAULT_NOTE_DIMENSIONS, NodeToneSchema } from "@slate/shared";
+import {
+  CanvasEdgeSchema,
+  CanvasNodeSchema,
+  DEFAULT_NOTE_DIMENSIONS,
+  NodeToneSchema,
+} from "@slate/shared";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { HttpError } from "#/lib/httpErrors";
@@ -12,10 +17,18 @@ const UndoSnapshot = z.object({
   position: z.object({ x: z.number(), y: z.number() }),
   dimensions: z.object({ width: z.number(), height: z.number() }).optional(),
 });
+const EdgeSnapshotSchema = CanvasEdgeSchema;
+type EdgeSnapshot = z.infer<typeof EdgeSnapshotSchema>;
 
 export type BoardUndoResult =
   | { kind: "node"; node: z.infer<typeof CanvasNodeSchema>; message: string }
-  | { kind: "deleted"; nodeId: string; message: string };
+  | { kind: "deleted"; nodeId: string; message: string }
+  | {
+      kind: "edge";
+      edge: z.infer<typeof CanvasEdgeSchema> | null;
+      edgeId: string;
+      message: string;
+    };
 
 // Undo and redo share the same activity timeline, so the server chooses the next stack item.
 export async function stepBoardHistory(
@@ -30,6 +43,24 @@ export async function stepBoardHistory(
   ).sort({ createdAt: -1, _id: -1 });
   if (!activity) return null;
   return undoBoardActivity(slateId, activity._id.toString(), actor);
+}
+
+function edgeMatches(
+  current: {
+    _id: Types.ObjectId;
+    sourceNodeId: Types.ObjectId;
+    targetNodeId: Types.ObjectId;
+    label?: string | null;
+  } | null,
+  snapshot: EdgeSnapshot,
+) {
+  return Boolean(
+    current &&
+      current._id.toString() === snapshot.id &&
+      current.sourceNodeId.toString() === snapshot.sourceNodeId &&
+      current.targetNodeId.toString() === snapshot.targetNodeId &&
+      (current.label ?? undefined) === snapshot.label,
+  );
 }
 
 // Reverse one saved action and append that reversal as another activity entry.
@@ -51,8 +82,70 @@ export async function undoBoardActivity(
       : activity;
   if (!targetActivity) throw new HttpError(409, "This history step is no longer available.");
 
+  if (activity.action.startsWith("edge.")) {
+    // Compare with the saved version first so undo does not erase a newer edit.
+    // Undo restores the earlier connection snapshot; redo restores the later one.
+    const desired = (isRedo ? targetActivity.after : targetActivity.before) as EdgeSnapshot | null;
+    const expected = (isRedo ? targetActivity.before : targetActivity.after) as EdgeSnapshot | null;
+    const edgeId = desired?.id ?? expected?.id;
+    if (!edgeId) throw new HttpError(409, "This connection has no saved snapshot.");
+    const current = await CanvasEdgeModel.findOne({ _id: edgeId, slateId }).lean();
+    if ((expected && !edgeMatches(current, expected)) || (!expected && current)) {
+      // Refuse to overwrite later edits; the user can undo those first.
+      throw new HttpError(
+        409,
+        "This connection changed after that action. Undo newer changes first.",
+      );
+    }
+    if (!desired) {
+      await CanvasEdgeModel.deleteOne({ _id: edgeId, slateId });
+    } else {
+      const endpoints = await CanvasNodeModel.countDocuments({
+        slateId,
+        _id: { $in: [desired.sourceNodeId, desired.targetNodeId] },
+      });
+      if (endpoints !== 2) throw new HttpError(409, "The connection's notes no longer exist.");
+      await CanvasEdgeModel.updateOne(
+        { _id: edgeId, slateId },
+        {
+          $set: {
+            sourceNodeId: desired.sourceNodeId,
+            targetNodeId: desired.targetNodeId,
+            ...(desired.label ? { label: desired.label } : {}),
+          },
+          $setOnInsert: { slateId },
+          $unset: desired.label ? {} : { label: 1 },
+        },
+        { upsert: true, runValidators: true },
+      );
+    }
+    await finishHistoryStep(activity, targetActivity, isRedo, actor.id);
+    await BoardActivityModel.create({
+      slateId,
+      actorId: actor.id,
+      actorName: actor.name,
+      action: activity.action,
+      nodeId: desired?.sourceNodeId ?? expected?.sourceNodeId ?? activity.nodeId,
+      summary: historyStepSummary(isRedo, targetActivity),
+      before: expected,
+      after: desired,
+      nodeVersion: null,
+      historyAction: isRedo ? "redo" : "undo",
+      targetActivityId: targetActivity._id.toString(),
+      redoAvailable: !isRedo,
+    });
+    return {
+      kind: "edge",
+      edge: desired ? CanvasEdgeSchema.parse(desired) : null,
+      edgeId,
+      message: isRedo ? "Connection change redone." : "Connection change undone.",
+    };
+  }
+
   if (activity.action === "note.deleted") {
-    const restored = CanvasNodeSchema.safeParse(activity.before);
+    // The deletion record contains the note and its attached lines, not just the note text.
+    const noteDeletion = activity.before as { node?: unknown; edges?: unknown } | null;
+    const restored = CanvasNodeSchema.safeParse(noteDeletion?.node ?? activity.before);
     if (!restored.success) {
       throw new HttpError(409, "This deleted note cannot be restored from its saved history.");
     }
@@ -72,6 +165,27 @@ export async function undoBoardActivity(
       version: snapshot.version + 1,
       updatedBy: actor.id,
     });
+    const attachedEdges = z.array(CanvasEdgeSchema).safeParse(noteDeletion?.edges ?? []);
+    if (attachedEdges.success) {
+      // Recreate the deleted note's connections only after the note itself exists again.
+      await Promise.all(
+        attachedEdges.data.map((edge) =>
+          CanvasEdgeModel.updateOne(
+            { _id: edge.id, slateId },
+            {
+              $set: {
+                sourceNodeId: edge.sourceNodeId,
+                targetNodeId: edge.targetNodeId,
+                ...(edge.label ? { label: edge.label } : {}),
+              },
+              $setOnInsert: { slateId },
+              $unset: edge.label ? {} : { label: 1 },
+            },
+            { upsert: true, runValidators: true },
+          ),
+        ),
+      );
+    }
     await finishHistoryStep(activity, targetActivity, isRedo, actor.id);
     await BoardActivityModel.create({
       slateId,

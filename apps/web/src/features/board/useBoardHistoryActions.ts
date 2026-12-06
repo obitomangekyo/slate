@@ -52,6 +52,17 @@ export function useBoardHistoryActions(
         if (result.kind === "node") {
           store.setEditingNode(null);
           store.mergeRemoteNodes([result.node]);
+        } else if (result.kind === "edge") {
+          // Replace or remove the local line with the exact version the server restored.
+          if (result.edge)
+            store.mergeRemoteEdges([
+              ...Object.values(store.edges).filter((edge) => edge.id !== result.edgeId),
+              result.edge,
+            ]);
+          else
+            store.mergeRemoteEdges(
+              Object.values(store.edges).filter((edge) => edge.id !== result.edgeId),
+            );
         } else {
           store.removeRemoteNode(result.nodeId);
         }

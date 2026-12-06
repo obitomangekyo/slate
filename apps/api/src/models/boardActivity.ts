@@ -17,6 +17,9 @@ const boardActivitySchema = new Schema(
         "note.resized",
         "note.deleted",
         "note.restored",
+        "edge.created",
+        "edge.updated",
+        "edge.deleted",
       ],
       required: true,
     },
@@ -31,11 +34,17 @@ const boardActivitySchema = new Schema(
     historyAction: { type: String, enum: ["undo", "redo"], default: null },
     targetActivityId: { type: String, default: null },
     redoAvailable: { type: Boolean, default: false },
+    mutationId: { type: String, default: null },
+    mutationResult: { type: Schema.Types.Mixed, default: null },
   },
   baseSchemaOptions,
 );
 
 boardActivitySchema.index({ slateId: 1, createdAt: -1, _id: -1 });
+boardActivitySchema.index(
+  { slateId: 1, mutationId: 1 },
+  { unique: true, partialFilterExpression: { mutationId: { $type: "string" } } },
+);
 
 export type BoardActivityDocument = InferSchemaType<typeof boardActivitySchema>;
 export const BoardActivityModel = model<BoardActivityDocument>(

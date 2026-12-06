@@ -1,10 +1,11 @@
 import type { Server as HttpServer } from "node:http";
-import { DimensionsSchema, PointSchema } from "@slate/shared";
+import { BoardMutationSchema, DimensionsSchema, PointSchema } from "@slate/shared";
 import { Server } from "socket.io";
 import { z } from "zod";
 import { env } from "#/env";
 import { ACCESS_COOKIE_NAME, verifyAccessToken } from "#/lib/auth";
 import { SlateModel } from "#/models/slate";
+import { applyBoardMutationOnSlate } from "#/services/boardMutation";
 import { stepBoardHistory } from "#/services/boardUndo";
 
 interface BoardClientEvents {
@@ -22,12 +23,24 @@ interface BoardClientEvents {
     request: { slateId: string; direction: "undo" | "redo" },
     acknowledge: (result: BoardHistoryAcknowledgement) => void,
   ) => void;
+  "board:mutation": (
+    request: { slateId: string; mutation: unknown },
+    acknowledge: (result: BoardMutationAcknowledgement) => void,
+  ) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
 }
 
 interface BoardServerEvents {
-  "board:changed": (message: { slateId: string }) => void;
+  "board:changed": (message: { slateId: string; refreshBoard?: boolean }) => void;
+  "board:mutation:applied": (message: {
+    slateId: string;
+    mutationId: string;
+    node?: unknown;
+    edge?: unknown | null;
+    deletedNodeId?: string;
+    deletedEdgeId?: string;
+  }) => void;
   "board:preview": (preview: BoardPreview) => void;
   "board:presence": (presence: SlatePresence) => void;
 }
@@ -69,6 +82,10 @@ type BoardHistoryAcknowledgement =
     }
   | { ok: false; message: string };
 
+type BoardMutationAcknowledgement =
+  | { ok: true; result: Awaited<ReturnType<typeof applyBoardMutationOnSlate>> }
+  | { ok: false; status: number; message: string };
+
 let boardIo: Server<BoardClientEvents, BoardServerEvents, object, BoardSocketData> | null = null;
 
 // Attach the board's live channel to the same HTTP server as the REST API.
@@ -105,7 +122,7 @@ export function attachBoardRealtime(httpServer: HttpServer) {
       if (socket.data.presenceStatus === update.data.status) return;
 
       socket.data.presenceStatus = update.data.status;
-      void publishBoardPresence(update.data.slateId);
+      publishBoardPresence(update.data.slateId);
     });
 
     socket.on("board:join", async (slateId, acknowledge) => {
@@ -188,6 +205,51 @@ export function attachBoardRealtime(httpServer: HttpServer) {
       socket.to(boardRoom(preview.data.slateId)).emit("board:preview", preview.data);
     });
 
+    socket.on("board:mutation", async (request, acknowledge) => {
+      try {
+        // Only clients already in this board room may save through its live connection.
+        if (!socket.data.joinedSlateIds.includes(request.slateId)) {
+          acknowledge({
+            ok: false,
+            status: 503,
+            message: "The board connection is still joining.",
+          });
+          return;
+        }
+        const userId = socket.data.userId;
+        const userName = socket.data.userName;
+        if (!userId || !userName || !socket.data.editorSlateIds.includes(request.slateId)) {
+          acknowledge({
+            ok: false,
+            status: 403,
+            message: "Editor permissions are required to save changes.",
+          });
+          return;
+        }
+        const mutation = BoardMutationSchema.parse(request.mutation);
+        const result = await applyBoardMutationOnSlate(request.slateId, mutation, {
+          id: userId,
+          name: userName,
+        });
+        acknowledge({ ok: true, result });
+      } catch (error) {
+        const status =
+          typeof error === "object" &&
+          error !== null &&
+          "status" in error &&
+          typeof error.status === "number"
+            ? error.status
+            : typeof error === "object" && error !== null && "issues" in error
+              ? 400
+              : 500;
+        acknowledge({
+          ok: false,
+          status,
+          message: error instanceof Error ? error.message : "Could not save this board change.",
+        });
+      }
+    });
+
     socket.on("board:history:step", async ({ slateId, direction }, acknowledge) => {
       try {
         if (!socket.data.joinedSlateIds.includes(slateId)) {
@@ -241,6 +303,23 @@ export function attachBoardRealtime(httpServer: HttpServer) {
 export async function publishBoardChanged(slateId: string) {
   await SlateModel.updateOne({ _id: slateId }, { $set: { updatedAt: new Date() } });
   boardIo?.to(presenceRoom(slateId)).emit("board:changed", { slateId });
+}
+
+export async function publishBoardMutation(
+  slateId: string,
+  mutation: {
+    mutationId: string;
+    node?: unknown;
+    edge?: unknown | null;
+    deletedNodeId?: string;
+    deletedEdgeId?: string;
+  },
+) {
+  await SlateModel.updateOne({ _id: slateId }, { $set: { updatedAt: new Date() } });
+  // Send the changed note or line itself, so open boards update without a full reload.
+  boardIo?.to(boardRoom(slateId)).emit("board:mutation:applied", { slateId, ...mutation });
+  // Still refresh board lists and activity, but do not make every open board fetch a snapshot.
+  boardIo?.to(presenceRoom(slateId)).emit("board:changed", { slateId, refreshBoard: false });
 }
 
 export async function syncCollaboratorEditorAccess(

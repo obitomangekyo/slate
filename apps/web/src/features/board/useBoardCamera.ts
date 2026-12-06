@@ -4,8 +4,9 @@
 // It does NOT listen to any mouse or keyboard, other files call its moves.
 // ############################################################################
 
-import { type RefObject, useCallback, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { clampToRange } from "#/lib/clampToRange";
+import type { WorldRect } from "#/types/canvas";
 import { DEFAULT_ZOOM_LEVEL, MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL } from "./constants";
 import { paintDotGrid } from "./paintDotGrid";
 
@@ -15,10 +16,24 @@ type UseBoardCameraOptions = {
   dotGridCanvasRef: RefObject<HTMLCanvasElement | null>;
   // The layer that will hold sticky notes and cards.
   boardItemsStageRef: RefObject<HTMLElement | null>;
+  boardViewportRef: RefObject<HTMLElement | null>;
+  onVisibleWorldBoundsChange: (bounds: VisibleWorldBounds) => void;
 };
 
+export type VisibleWorldBounds = WorldRect;
+
+// Notes are mounted a little before they reach the screen, so fast pans do not reveal empty space.
+const VIEWPORT_OVERSCAN_PX = 250;
+// During a pan, refresh after half the safety margin so at least 130 px stays ahead of the screen.
+const CULLING_RECALC_THRESHOLD_PX = 120;
+
 // Sets up the camera and hands back the moves other files can use.
-export function useBoardCamera({ dotGridCanvasRef, boardItemsStageRef }: UseBoardCameraOptions) {
+export function useBoardCamera({
+  dotGridCanvasRef,
+  boardItemsStageRef,
+  boardViewportRef,
+  onVisibleWorldBoundsChange,
+}: UseBoardCameraOptions) {
   // useRef is a small storage box React keeps between renders. Unlike normal
   // React state, changing what is inside does NOT make React redo the whole
   // component. That is what we want: we repaint the canvas by hand many times
@@ -31,33 +46,89 @@ export function useBoardCamera({ dotGridCanvasRef, boardItemsStageRef }: UseBoar
   // How zoomed in we are right now.
   const zoomLevel = useRef(DEFAULT_ZOOM_LEVEL);
 
+  const computeVisibleWorldBounds = useCallback((): VisibleWorldBounds | null => {
+    const viewport = boardViewportRef.current;
+    if (!viewport) return null;
+    const zoom = zoomLevel.current;
+    const overscan = VIEWPORT_OVERSCAN_PX / zoom;
+    return {
+      minX: -cameraOffsetX.current - overscan,
+      minY: -cameraOffsetY.current - overscan,
+      maxX: viewport.clientWidth / zoom - cameraOffsetX.current + overscan,
+      maxY: viewport.clientHeight / zoom - cameraOffsetY.current + overscan,
+    };
+  }, [boardViewportRef]);
+
+  // React only needs new bounds occasionally; the camera itself still moves smoothly every frame.
+  const lastCullSnapshot = useRef<{
+    screenX: number;
+    screenY: number;
+    zoom: number;
+  } | null>(null);
+  const syncVisibleWorldBounds = useCallback(
+    (force = false) => {
+      const screenX = cameraOffsetX.current * zoomLevel.current;
+      const screenY = cameraOffsetY.current * zoomLevel.current;
+      const previous = lastCullSnapshot.current;
+      const zoomChanged = previous !== null && previous.zoom !== zoomLevel.current;
+      const movedEnough =
+        previous === null ||
+        Math.abs(screenX - previous.screenX) >= CULLING_RECALC_THRESHOLD_PX ||
+        Math.abs(screenY - previous.screenY) >= CULLING_RECALC_THRESHOLD_PX;
+
+      // Zoom changes can expose new board area, so they refresh immediately; small pan steps can wait.
+      if (!force && !zoomChanged && !movedEnough) return;
+
+      const bounds = computeVisibleWorldBounds();
+      if (!bounds) return;
+      lastCullSnapshot.current = { screenX, screenY, zoom: zoomLevel.current };
+      onVisibleWorldBoundsChange(bounds);
+    },
+    [computeVisibleWorldBounds, onVisibleWorldBoundsChange],
+  );
+
   // Repaints the dots and moves the items layer to match the camera.
   // useCallback keeps this function the same object between renders, so the
   // effects that depend on it do not tear down and rebuild for no reason.
-  const redrawDotGridAndSyncItemsStage = useCallback(() => {
-    // Grab the real canvas element. It may not exist yet, so bail if missing.
-    const dotGridCanvas = dotGridCanvasRef.current;
-    if (!dotGridCanvas) return;
+  const redrawDotGridAndSyncItemsStage = useCallback(
+    (forceCullBounds = false) => {
+      // Grab the real canvas element. It may not exist yet, so bail if missing.
+      const dotGridCanvas = dotGridCanvasRef.current;
+      if (!dotGridCanvas) return;
 
-    // Paint the dots for the current camera position and zoom.
-    paintDotGrid({
-      dotGridCanvas,
-      cameraOffsetX: cameraOffsetX.current,
-      cameraOffsetY: cameraOffsetY.current,
-      zoomLevel: zoomLevel.current,
+      // Paint the dots for the current camera position and zoom.
+      paintDotGrid({
+        dotGridCanvas,
+        cameraOffsetX: cameraOffsetX.current,
+        cameraOffsetY: cameraOffsetY.current,
+        zoomLevel: zoomLevel.current,
+      });
+
+      // Grab the layer that will hold sticky notes and cards.
+      const boardItemsStage = boardItemsStageRef.current;
+      if (boardItemsStage) {
+        // Convert board units to real screen pixels by multiplying with the zoom.
+        const stageTranslationScreenX = cameraOffsetX.current * zoomLevel.current;
+        const stageTranslationScreenY = cameraOffsetY.current * zoomLevel.current;
+        // Slide and scale the whole layer in one go using the graphics card
+        // (translate3d forces that), so items glide in step with the dots.
+        boardItemsStage.style.transform = `translate3d(${stageTranslationScreenX}px, ${stageTranslationScreenY}px, 0) scale(${zoomLevel.current})`;
+      }
+      syncVisibleWorldBounds(forceCullBounds);
+    },
+    [dotGridCanvasRef, boardItemsStageRef, syncVisibleWorldBounds],
+  );
+
+  useEffect(() => {
+    const viewport = boardViewportRef.current;
+    if (!viewport) return;
+    const observer = new ResizeObserver(() => {
+      redrawDotGridAndSyncItemsStage(true);
     });
-
-    // Grab the layer that will hold sticky notes and cards.
-    const boardItemsStage = boardItemsStageRef.current;
-    if (boardItemsStage) {
-      // Convert board units to real screen pixels by multiplying with the zoom.
-      const stageTranslationScreenX = cameraOffsetX.current * zoomLevel.current;
-      const stageTranslationScreenY = cameraOffsetY.current * zoomLevel.current;
-      // Slide and scale the whole layer in one go using the graphics card
-      // (translate3d forces that), so items glide in step with the dots.
-      boardItemsStage.style.transform = `translate3d(${stageTranslationScreenX}px, ${stageTranslationScreenY}px, 0) scale(${zoomLevel.current})`;
-    }
-  }, [dotGridCanvasRef, boardItemsStageRef]);
+    observer.observe(viewport);
+    syncVisibleWorldBounds(true);
+    return () => observer.disconnect();
+  }, [boardViewportRef, redrawDotGridAndSyncItemsStage, syncVisibleWorldBounds]);
 
   // Moves the camera by a distance measured in screen pixels.
   // It does NOT repaint. The caller repaints afterwards, which lets a caller
@@ -125,7 +196,7 @@ export function useBoardCamera({ dotGridCanvasRef, boardItemsStageRef }: UseBoar
     zoomLevel.current = DEFAULT_ZOOM_LEVEL;
     cameraOffsetX.current = 0;
     cameraOffsetY.current = 0;
-    redrawDotGridAndSyncItemsStage();
+    redrawDotGridAndSyncItemsStage(true);
   }, [redrawDotGridAndSyncItemsStage]);
 
   // Converts a screen pixel coordinate (like a mouse click) into board world units.

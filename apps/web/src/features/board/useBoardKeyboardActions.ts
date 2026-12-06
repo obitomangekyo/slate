@@ -21,11 +21,17 @@ export function BoardKeyboardActions({
   onRedoHistory,
 }: BoardKeyboardActionsProps) {
   const selectedNodeId = useBoardStore((state) => state.selectedNodeId);
+  const selectedEdgeId = useBoardStore((state) => state.selectedEdgeId);
+  const pendingEdgeSourceId = useBoardStore((state) => state.pendingEdgeSourceId);
   const editingNodeId = useBoardStore((state) => state.editingNodeId);
   const pendingDeleteNodeId = useBoardStore((state) => state.pendingDeleteNodeId);
   const createNote = useBoardStore((state) => state.createNote);
   const requestDeleteNode = useBoardStore((state) => state.requestDeleteNode);
   const deleteNode = useBoardStore((state) => state.deleteNode);
+  const setActiveTool = useBoardStore((state) => state.setActiveTool);
+  const startConnecting = useBoardStore((state) => state.startConnecting);
+  const cancelConnecting = useBoardStore((state) => state.cancelConnecting);
+  const deleteEdge = useBoardStore((state) => state.deleteEdge);
 
   const createNoteAtCenter = useCallback(
     (event: KeyboardEvent) => {
@@ -55,6 +61,11 @@ export function BoardKeyboardActions({
 
   const handleDeleteSelectedNote = useCallback(
     (event: KeyboardEvent) => {
+      if (canEdit && selectedEdgeId && editingNodeId === null && !isTextEntryTarget(event.target)) {
+        event.preventDefault();
+        deleteEdge(selectedEdgeId);
+        return;
+      }
       if (
         !canEdit ||
         editingNodeId !== null ||
@@ -73,7 +84,16 @@ export function BoardKeyboardActions({
         requestDeleteNode(selectedNodeId);
       }
     },
-    [canEdit, deleteNode, editingNodeId, pendingDeleteNodeId, requestDeleteNode, selectedNodeId],
+    [
+      canEdit,
+      deleteEdge,
+      deleteNode,
+      editingNodeId,
+      pendingDeleteNodeId,
+      requestDeleteNode,
+      selectedEdgeId,
+      selectedNodeId,
+    ],
   );
 
   const handleUndo = useCallback(
@@ -111,11 +131,56 @@ export function BoardKeyboardActions({
     [canEdit, editingNodeId, onRedoHistory, pendingDeleteNodeId],
   );
 
-  useKeyboardSequence("N", createNoteAtCenter);
+  useKeyboardSequence("N", createNoteAtCenter, { singleKey: true });
+
+  const chooseTool = useCallback(
+    (tool: "select" | "note") => (event: KeyboardEvent) => {
+      if (
+        !canEdit ||
+        editingNodeId !== null ||
+        pendingDeleteNodeId !== null ||
+        isTextEntryTarget(event.target)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setActiveTool(tool);
+    },
+    [canEdit, editingNodeId, pendingDeleteNodeId, setActiveTool],
+  );
+
+  // V and T switch tools only when the user is not typing in a note or form.
+  useKeyboardSequence("V", chooseTool("select"), { singleKey: true });
+  useKeyboardSequence("T", chooseTool("note"), { singleKey: true });
+  const beginConnection = useCallback(
+    (event: KeyboardEvent) => {
+      if (
+        !canEdit ||
+        !selectedNodeId ||
+        editingNodeId ||
+        pendingDeleteNodeId ||
+        isTextEntryTarget(event.target)
+      )
+        return;
+      event.preventDefault();
+      startConnecting(selectedNodeId);
+    },
+    [canEdit, editingNodeId, pendingDeleteNodeId, selectedNodeId, startConnecting],
+  );
+  useKeyboardSequence("C", beginConnection, { singleKey: true });
+  const cancelConnection = useCallback(
+    (event: KeyboardEvent) => {
+      if (!pendingEdgeSourceId || isTextEntryTarget(event.target)) return;
+      event.preventDefault();
+      cancelConnecting();
+    },
+    [cancelConnecting, pendingEdgeSourceId],
+  );
 
   useHotkeys([
     { hotkey: "Backspace", callback: handleDeleteSelectedNote },
     { hotkey: "Delete", callback: handleDeleteSelectedNote },
+    { hotkey: "Escape", callback: cancelConnection },
     { hotkey: "Mod+Z", callback: handleUndo },
     { hotkey: "Mod+Shift+Z", callback: handleRedo },
     { hotkey: "Mod+Y", callback: handleRedo },
