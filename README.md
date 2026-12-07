@@ -15,7 +15,7 @@ Slate brings spatial thinking to retrospectives and story mapping. The workspace
 - **API:** Express 5, Mongoose/MongoDB, jose, Zod, Pino, Nodemailer
 - **Workspace:** pnpm workspaces, shared contracts, Oxlint, Biome, Lefthook
 - **Operations:** GitHub Actions CI, Fly.io deployment, Sentry/GlitchTip browser reporting
-- **Collaborative stack:** Socket.IO board rooms, Yjs shared note documents, HTTP-only sessions, IndexedDB recovery, and version-checked board changes
+- **Collaborative stack:** Socket.IO board rooms with Redis Pub/Sub across API instances, Yjs shared note documents, HTTP-only sessions, IndexedDB recovery, and version-checked board changes
 
 ## Current capabilities
 
@@ -24,7 +24,7 @@ Slate brings spatial thinking to retrospectives and story mapping. The workspace
 - **Persistent notes:** note creation, editing, moving, tone changes, and deletion save to MongoDB and recover from IndexedDB when offline
 - **Shared note editing:** collaborators can edit the same rich-text note together; Yjs merges concurrent text changes while MongoDB stores the shared document state
 - **Board activity:** collaborators see a shared recent-change feed and can undo or redo an entry when the affected note has no conflicting newer edit
-- **Live board updates:** Socket.IO broadcasts saved changes; other open boards refresh on events instead of polling
+- **Live board updates:** Socket.IO broadcasts saved note and line changes across API instances through Redis; other open boards refresh on events instead of polling
 - **Natural board navigation:** drag/pan, trackpad scrolling, pinch gestures, wheel zoom, keyboard zoom, and camera reset
 - **Sharp rendering:** canvas resolution tracking and redraw coordination across desktop and high-density displays
 - **Shared data contracts:** Zod schemas for authentication, users, canvas nodes, edges, points, dimensions, and slate metadata
@@ -58,6 +58,7 @@ On Fly.io, the web image uses Nginx on Debian Trixie to serve the SPA shell and 
 - Node.js 26.13.1
 - pnpm 12.25.1
 - MongoDB, local or hosted
+- Redis, local or hosted, required for API startup and cross-instance Socket.IO fanout
 - Gmail or another configured Nodemailer account for verification email
 - Google OAuth credentials for Google sign-in
 
@@ -78,7 +79,7 @@ The versions above are pinned in `package.json` and `.node-version`.
    cp apps/api/.env.example apps/api/.env
    ```
 
-3. Set the web's `VITE_*` values in `apps/web/.env`, and set MongoDB, signing secrets, and other API settings in `apps/api/.env`.
+3. Start Redis, then set the web's `VITE_*` values in `apps/web/.env`, and set MongoDB, Redis, signing secrets, and other API settings in `apps/api/.env`.
 
    Use separate random secrets of at least 32 characters for access, refresh, and email-verification signing. Keep private credentials out of `VITE_*` variables.
 
@@ -131,7 +132,7 @@ Lefthook also runs commit-message checks, staged-file formatting/linting, and pr
 - `VITE_API_URL` must be the API origin; Nginx uses it as the proxy upstream. `WEB_APP_URL` and `GOOGLE_REDIRECT_URI` must use the web origin, with the OAuth callback at `/api/auth/google/callback`.
 - GitHub Actions deploys tested revisions from `dev` and `staging` to separate Fly.io web and API apps.
 - Production deployment is manually triggered from Actions and promotes the latest successful staging commit after CI passes and the commit is merged into `main`.
-- The complete GitHub Variables and Secrets setup is documented in the app-specific environment templates: [`apps/web/.env.example`](apps/web/.env.example) and [`apps/api/.env.example`](apps/api/.env.example).
+- Set `REDIS_URL` as a secret in each GitHub deployment Environment alongside the other API runtime secrets. The complete GitHub Variables and Secrets setup is documented in the app-specific environment templates: [`apps/web/.env.example`](apps/web/.env.example) and [`apps/api/.env.example`](apps/api/.env.example).
 
 ### Production deployment
 

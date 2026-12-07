@@ -77,6 +77,7 @@ jobs:
           FLY_API_TOKEN: ${{ secrets[matrix.token_secret] }}
           FLY_APP_NAME: ${{ vars[matrix.app_variable] }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
           JWT_ACCESS_SECRET: ${{ secrets.JWT_ACCESS_SECRET }}
           JWT_REFRESH_SECRET: ${{ secrets.JWT_REFRESH_SECRET }}
           EMAIL_VERIFICATION_SECRET: ${{ secrets.EMAIL_VERIFICATION_SECRET }}
@@ -93,7 +94,7 @@ jobs:
             echo "::error::Set the FLY_API_APP variable for this GitHub environment."
             exit 1
           fi
-          for name in MONGODB_URI JWT_ACCESS_SECRET JWT_REFRESH_SECRET EMAIL_VERIFICATION_SECRET \
+          for name in MONGODB_URI REDIS_URL JWT_ACCESS_SECRET JWT_REFRESH_SECRET EMAIL_VERIFICATION_SECRET \
             GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MAIL_USER MAIL_PASSWORD WEB_APP_URL GOOGLE_REDIRECT_URI; do
             if [ -z "${!name}" ]; then
               echo "::error::Set $name in the selected GitHub environment (as a secret, except WEB_APP_URL and GOOGLE_REDIRECT_URI, which are variables)."
@@ -102,6 +103,7 @@ jobs:
           done
           cat <<EOF | flyctl secrets import --app "$FLY_APP_NAME" --stage
           MONGODB_URI=$MONGODB_URI
+          REDIS_URL=$REDIS_URL
           JWT_ACCESS_SECRET=$JWT_ACCESS_SECRET
           JWT_REFRESH_SECRET=$JWT_REFRESH_SECRET
           EMAIL_VERIFICATION_SECRET=$EMAIL_VERIFICATION_SECRET

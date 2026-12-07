@@ -9,6 +9,7 @@ export const env = createEnv({
       .default("info"),
 
     MONGODB_URI: z.url(),
+    REDIS_URL: z.url(),
 
     // Accept a comma-separated list so one setting can allow local and deployed sites.
     CORS_ORIGINS: z

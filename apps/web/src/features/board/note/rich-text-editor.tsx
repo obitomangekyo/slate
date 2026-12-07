@@ -67,11 +67,12 @@ export function RichTextEditor({
   const [shouldSeed, setShouldSeed] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const setNodeCollaborating = useBoardStore((state) => state.setNodeCollaborating);
+  const isPersisted = useBoardStore((state) => state.persistedNodeIds.has(nodeId));
 
   useEffect(() => {
+    if (!isPersisted) return;
     let disposed = false;
     let retryId: ReturnType<typeof setTimeout> | null = null;
-    setNodeCollaborating(nodeId, true);
 
     const handleRemoteUpdate = (message: {
       slateId: string;
@@ -80,6 +81,7 @@ export function RichTextEditor({
       content: string;
     }) => {
       if (message.slateId !== slateId || message.nodeId !== nodeId) return;
+      setNodeCollaborating(nodeId, true);
       try {
         Y.applyUpdate(document, message.update, SERVER_UPDATE_ORIGIN);
       } catch {
@@ -97,6 +99,7 @@ export function RichTextEditor({
       boardSocket.emit("note:collaboration:join", { slateId, nodeId }, (result) => {
         if (disposed) return;
         if (!result.ok) {
+          setNodeCollaborating(nodeId, false);
           if (result.message === "Join this board before opening a shared note.") {
             retryId = setTimeout(join, 250);
           } else {
@@ -106,6 +109,7 @@ export function RichTextEditor({
         }
         setConnectionError(null);
         if (result.state) {
+          setNodeCollaborating(nodeId, true);
           if (retryId) clearTimeout(retryId);
           try {
             Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
@@ -119,6 +123,7 @@ export function RichTextEditor({
           setShouldSeed(false);
           setIsReady(true);
         } else if (result.shouldSeed) {
+          setNodeCollaborating(nodeId, true);
           if (retryId) clearTimeout(retryId);
           setShouldSeed(true);
           setIsReady(true);
@@ -149,7 +154,11 @@ export function RichTextEditor({
       if (boardSocket.connected) boardSocket.emit("note:collaboration:leave", { slateId, nodeId });
       setNodeCollaborating(nodeId, false);
     };
-  }, [document, nodeId, onChange, setNodeCollaborating, slateId]);
+  }, [document, isPersisted, nodeId, onChange, setNodeCollaborating, slateId]);
+
+  if (!isPersisted) {
+    return <output className="text-muted px-4 pt-16 text-sm">Saving this note…</output>;
+  }
 
   if (!isReady) {
     return (
@@ -186,25 +195,119 @@ function ConnectedRichTextEditor({
   document: Y.Doc;
   shouldSeed: boolean;
 }) {
+  const pendingUpdates = useRef<Uint8Array[]>([]);
+  const editorRef = useRef<{ getHTML: () => string } | null>(null);
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryDelayRef = useRef(1_000);
+  const isSendingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const scheduleFlushRef = useRef<() => void>(() => undefined);
+  const needsFullSyncRef = useRef(false);
+  const deferredFullSyncRef = useRef(false);
+  const closeAfterSyncRef = useRef(false);
+  const onBlurRef = useRef(onBlur);
+
+  const flushPendingUpdates = useCallback(
+    async (forceFullState = false, sourceEditor?: { getHTML: () => string }) => {
+      const currentEditor = sourceEditor ?? editorRef.current;
+      if (!currentEditor) return;
+      if (!boardSocket.connected) {
+        needsFullSyncRef.current = true;
+        return;
+      }
+      if (isSendingRef.current) {
+        if (forceFullState) deferredFullSyncRef.current = true;
+        return;
+      }
+      const batchSize = pendingUpdates.current.length;
+      if (!forceFullState && batchSize === 0 && !needsFullSyncRef.current) return;
+      const request = {
+        slateId,
+        nodeId,
+        // Notes are capped at 2,000 characters, so sending the bounded full
+        // document keeps every update independently recoverable if a seed lease
+        // expires while an earlier request is still in flight.
+        update: Y.encodeStateAsUpdate(document),
+        content: currentEditor.getHTML(),
+      };
+      isSendingRef.current = true;
+      const sendPromise = emitCollaborationUpdate(request);
+      const saved = await sendPromise;
+      isSendingRef.current = false;
+      if (saved) {
+        pendingUpdates.current.splice(0, batchSize);
+        needsFullSyncRef.current = deferredFullSyncRef.current;
+        retryDelayRef.current = 1_000;
+      } else {
+        needsFullSyncRef.current = true;
+      }
+      deferredFullSyncRef.current = false;
+      if (
+        saved &&
+        closeAfterSyncRef.current &&
+        pendingUpdates.current.length === 0 &&
+        !needsFullSyncRef.current
+      ) {
+        closeAfterSyncRef.current = false;
+        onBlurRef.current();
+      }
+      if (isMountedRef.current && (needsFullSyncRef.current || pendingUpdates.current.length > 0)) {
+        if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+        const retryDelay = saved ? 0 : retryDelayRef.current;
+        if (!saved) retryDelayRef.current = Math.min(retryDelayRef.current * 2, 30_000);
+        retryTimerRef.current = setTimeout(
+          scheduleFlushRef.current,
+          boardSocket.connected ? retryDelay : Math.max(retryDelay, 5_000),
+        );
+      }
+    },
+    [document, nodeId, slateId],
+  );
+
+  const scheduleFlush = useCallback(() => {
+    if (!isMountedRef.current) return;
+    if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+    flushTimerRef.current = setTimeout(() => {
+      flushTimerRef.current = null;
+      flushPendingUpdates();
+    }, 80);
+  }, [flushPendingUpdates]);
+
+  useEffect(() => {
+    onBlurRef.current = onBlur;
+    scheduleFlushRef.current = scheduleFlush;
+  }, [onBlur, scheduleFlush]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, []);
+
   const handleUpdate = useCallback(
     ({ editor }: { editor: { getHTML: () => string } }) => {
       const html = editor.getHTML();
       onChange(html);
-      const queued = pendingUpdates.current.splice(0);
-      if (queued.length && boardSocket.connected) {
-        emitCollaborationUpdate({
-          slateId,
-          nodeId,
-          update: Y.mergeUpdates(queued),
-          content: html,
-        });
-      }
+      if (pendingUpdates.current.length) scheduleFlush();
     },
-    [nodeId, onChange, slateId],
+    [onChange, scheduleFlush],
   );
-  const pendingUpdates = useRef<Uint8Array[]>([]);
-  const editorRef = useRef<{ getHTML: () => string } | null>(null);
-  const handleBlur = useCallback(() => onBlur(), [onBlur]);
+  const handleBlur = useCallback(() => {
+    const currentEditor = editorRef.current;
+    if (!currentEditor) {
+      onBlur();
+      return;
+    }
+    // Keep the note's seed lease and retry loop alive until MongoDB has
+    // acknowledged the final full-state snapshot. Unmounting immediately here
+    // can release the lease while the server is still applying that update.
+    closeAfterSyncRef.current = true;
+    flushPendingUpdates(true, currentEditor);
+  }, [flushPendingUpdates, onBlur]);
   const keepEditorFocus = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     // Keep the text selection in place while a formatting button is clicked.
     event.preventDefault();
@@ -242,42 +345,30 @@ function ConnectedRichTextEditor({
         pendingUpdates.current.push(update);
         return;
       }
-      // The sender's HTML snapshot can predate another concurrent update. Once
-      // ProseMirror has rendered the merged Yjs state, publish the converged HTML.
-      requestAnimationFrame(() => {
-        const currentEditor = editorRef.current;
-        if (!currentEditor || !boardSocket.connected) return;
-        emitCollaborationUpdate({
-          slateId,
-          nodeId,
-          update: Y.encodeStateAsUpdate(document),
-          content: currentEditor.getHTML(),
-        });
-      });
+      // The server already persisted this Yjs update; only local changes need sending.
     };
     document.on("update", handleDocumentUpdate);
     return () => document.off("update", handleDocumentUpdate);
-  }, [document, nodeId, slateId]);
+  }, [document]);
 
   useEffect(() => {
     if (!shouldSeed || !editor || document.getXmlFragment("default").length > 0) return;
     // Seed the shared document once from the legacy HTML snapshot. The server
     // grants only one client permission to do this for each existing note.
     editor.commands.setContent(content || "<p></p>");
-  }, [content, document, editor, shouldSeed]);
+    // This effect runs before the document update listener below is registered.
+    // Send the resulting full Yjs state explicitly so the seed itself is not
+    // mistaken for a local incremental edit and left unsaved.
+    queueMicrotask(() => flushPendingUpdates(true, editor));
+  }, [content, document, editor, flushPendingUpdates, shouldSeed]);
 
   useEffect(() => {
     if (shouldSeed || !editor || !boardSocket.connected) return;
     const html = editor.getHTML();
     onChange(html);
     // Refresh the renderable HTML snapshot from the canonical shared document.
-    emitCollaborationUpdate({
-      slateId,
-      nodeId,
-      update: Y.encodeStateAsUpdate(document),
-      content: html,
-    });
-  }, [document, editor, nodeId, onChange, shouldSeed, slateId]);
+    flushPendingUpdates(true, editor);
+  }, [editor, flushPendingUpdates, onChange, shouldSeed]);
 
   useEffect(() => {
     const handleReconnect = () => {
@@ -286,12 +377,8 @@ function ConnectedRichTextEditor({
         if (!result.ok) return;
         if (result.state) Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
         if (result.state || result.shouldSeed) {
-          emitCollaborationUpdate({
-            slateId,
-            nodeId,
-            update: Y.encodeStateAsUpdate(document),
-            content: editor.getHTML(),
-          });
+          needsFullSyncRef.current = true;
+          flushPendingUpdates(true, editor);
         }
       });
     };
@@ -299,7 +386,7 @@ function ConnectedRichTextEditor({
     return () => {
       boardSocket.off("connect", handleReconnect);
     };
-  }, [document, editor, nodeId, slateId]);
+  }, [document, editor, flushPendingUpdates, nodeId, slateId]);
 
   const handleBold = useCallback(() => editor?.chain().focus().toggleBold().run(), [editor]);
   const handleItalic = useCallback(() => editor?.chain().focus().toggleItalic().run(), [editor]);
@@ -417,22 +504,40 @@ function ConnectedRichTextEditor({
   );
 }
 
-function emitCollaborationUpdate(request: {
-  slateId: string;
-  nodeId: string;
-  update: Uint8Array;
-  content: string;
-}) {
+async function emitCollaborationUpdate(
+  request: {
+    slateId: string;
+    nodeId: string;
+    update: Uint8Array;
+    content: string;
+  },
+  retryAttempt = 0,
+): Promise<boolean> {
   const store = useBoardStore.getState();
   store.beginSyncOperation();
-  void boardSocket
-    .timeout(10_000)
-    .emitWithAck("note:collaboration:update", request)
-    .then((result) => {
-      if (!result.ok) store.setHasQueuedChanges(true);
-    })
-    .catch(() => store.setHasQueuedChanges(true))
-    .finally(() => store.finishSyncOperation());
+  try {
+    const result = await boardSocket
+      .timeout(10_000)
+      .emitWithAck("note:collaboration:update", request);
+    if (result.ok) return true;
+    throw new Error(result.message ?? "Could not sync this note yet.");
+  } catch (error) {
+    if (retryAttempt < 2 && boardSocket.connected) {
+      await new Promise((resolve) => setTimeout(resolve, 250 * (retryAttempt + 1)));
+      return emitCollaborationUpdate(request, retryAttempt + 1);
+    }
+    if (import.meta.env.DEV) {
+      console.error("Shared note sync failed after retries.", {
+        slateId: request.slateId,
+        nodeId: request.nodeId,
+        error,
+      });
+    }
+    store.setHasQueuedChanges(true);
+    return false;
+  } finally {
+    store.finishSyncOperation();
+  }
 }
 
 function EditorToolButton({

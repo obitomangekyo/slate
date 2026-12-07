@@ -110,6 +110,8 @@ export function useBoardCamera({
         // Convert board units to real screen pixels by multiplying with the zoom.
         const stageTranslationScreenX = cameraOffsetX.current * zoomLevel.current;
         const stageTranslationScreenY = cameraOffsetY.current * zoomLevel.current;
+        boardItemsStage.style.setProperty("--board-zoom", String(zoomLevel.current));
+        boardItemsStage.style.setProperty("--board-inverse-zoom", String(1 / zoomLevel.current));
         // Slide and scale the whole layer in one go using the graphics card
         // (translate3d forces that), so items glide in step with the dots.
         boardItemsStage.style.transform = `translate3d(${stageTranslationScreenX}px, ${stageTranslationScreenY}px, 0) scale(${zoomLevel.current})`;

@@ -297,7 +297,7 @@ async function applyOnSlate(
   // Store the activity before telling other people the change was accepted.
   if (!action || !nodeId || !summary)
     throw new Error("Board mutation did not produce an activity record.");
-  const activity = await BoardActivityModel.create({
+  await BoardActivityModel.create({
     slateId,
     actorId: actor.id,
     actorName: actor.name,
@@ -310,7 +310,6 @@ async function applyOnSlate(
     mutationId,
     mutationResult: result,
   });
-  void activity;
   await publishBoardMutation(slateId, {
     mutationId,
     ...(node && { node }),
