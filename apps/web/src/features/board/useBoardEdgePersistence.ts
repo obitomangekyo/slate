@@ -37,25 +37,28 @@ export function useBoardEdgePersistence(slateId: string, actorId: string | null,
     };
     const unsubscribe = useBoardStore.subscribe((state) => {
       const next = state.edges;
+      // Update the snapshot before actions below can synchronously notify this subscriber again.
+      const previousEdges = previous;
+      previous = { ...next };
       for (const [edgeId, edge] of Object.entries(next)) {
         if (state.remoteEdgeChangeIds.has(edgeId)) {
           queueMicrotask(() => useBoardStore.getState().acknowledgeRemoteEdgeMutation(edgeId));
           continue;
         }
-        const old = previous[edgeId];
+        const old = previousEdges[edgeId];
         if (!old) persist({ slateId, actorId, edgeId, kind: "create", edge });
         else if (old.label !== edge.label) {
           persist({ slateId, actorId, edgeId, kind: "update", label: edge.label ?? null });
         }
       }
-      for (const edgeId of Object.keys(previous)) {
+      for (const edgeId of Object.keys(previousEdges)) {
         if (next[edgeId]) continue;
         if (state.remoteEdgeChangeIds.has(edgeId)) {
           queueMicrotask(() => useBoardStore.getState().acknowledgeRemoteEdgeMutation(edgeId));
           continue;
         }
         // Deleting a note already removes its incident edges atomically on the API.
-        const edge = previous[edgeId];
+        const edge = previousEdges[edgeId];
         if (!edge) continue;
         // Deleting a note already removes its lines on the server, so do not send duplicate deletes.
         const noteAlsoDeleted = !state.nodes[edge.sourceNodeId] || !state.nodes[edge.targetNodeId];
@@ -65,7 +68,6 @@ export function useBoardEdgePersistence(slateId: string, actorId: string | null,
           persist({ slateId, actorId, edgeId, kind: "delete" });
         }
       }
-      previous = { ...next };
     });
     return () => {
       unsubscribe();

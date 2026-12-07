@@ -1,6 +1,15 @@
 import type { CanvasEdge, CanvasNode } from "@slate/shared";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useShallow } from "zustand/react/shallow";
+import { boardSocket } from "#/lib/board-socket";
 import { BoardEdgesLayer } from "./BoardEdgesLayer";
 import { BoardToolbar } from "./board-toolbar";
 import { isNodeWithinBounds } from "./culling";
@@ -116,6 +125,52 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
   }, [flushPendingEdgeChanges, flushPendingNodeChanges]);
   const { undo, redo, pendingDirection } = useBoardHistoryActions(slateId, flushPendingChanges);
   const presenceUsers = useBoardRealtime(slateId, actorId);
+  const [liveCursors, setLiveCursors] = useState<
+    Record<string, { name: string; x: number; y: number }>
+  >({});
+  useEffect(() => {
+    const receive = (cursor: {
+      slateId: string;
+      userId: string;
+      name: string;
+      position: { x: number; y: number } | null;
+    }) => {
+      if (cursor.slateId !== slateId) return;
+      setLiveCursors((current) => {
+        const next = { ...current };
+        if (cursor.position) next[cursor.userId] = { name: cursor.name, ...cursor.position };
+        else delete next[cursor.userId];
+        return next;
+      });
+    };
+    boardSocket.on("board:cursor", receive);
+    return () => {
+      boardSocket.off("board:cursor", receive);
+    };
+  }, [slateId]);
+  useEffect(() => {
+    let lastSentAt = 0;
+    const move = (event: PointerEvent) => {
+      const now = performance.now();
+      if (now - lastSentAt < 40 || !boardSocket.connected) return;
+      lastSentAt = now;
+      boardSocket.emit("board:cursor", {
+        slateId,
+        position: screenToWorld(event.clientX, event.clientY),
+      });
+    };
+    const leave = () => {
+      if (boardSocket.connected) boardSocket.emit("board:cursor", { slateId, position: null });
+    };
+    const viewport = boardViewportRef.current;
+    viewport?.addEventListener("pointermove", move);
+    viewport?.addEventListener("pointerleave", leave);
+    return () => {
+      viewport?.removeEventListener("pointermove", move);
+      viewport?.removeEventListener("pointerleave", leave);
+      leave();
+    };
+  }, [screenToWorld, slateId]);
 
   // Keeps the canvas sharp on retina and phone screens and repaints on resize.
   useCanvasResolutionSync(dotGridCanvasRef, redrawDotGridAndSyncItemsStage);
@@ -148,8 +203,11 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
           <section
             ref={boardItemsStageRef}
             aria-label="Board items"
-            className="pointer-events-none absolute top-0 left-0 origin-top-left"
+            className="pointer-events-none absolute top-0 left-0 h-screen w-screen origin-top-left"
           >
+            {Object.entries(liveCursors).map(([userId, cursor]) => {
+              return <LiveCursor key={userId} name={cursor.name} x={cursor.x} y={cursor.y} />;
+            })}
             <BoardEdgesLayer
               draftCursorWorld={pendingEdgeSourceId ? draftCursorWorld : null}
               canEdit={canEdit}
@@ -188,6 +246,21 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
       />
       <DeleteNoteDialog />
     </>
+  );
+}
+
+function LiveCursor({ name, x, y }: { name: string; x: number; y: number }) {
+  const style = useMemo<CSSProperties>(() => ({ left: x, top: y }), [x, y]);
+  return (
+    <div className="pointer-events-none absolute z-40" style={style}>
+      <span
+        aria-hidden="true"
+        className="border-paper-raised bg-clay block size-3 rotate-[-35deg] rounded-xs border shadow-sm"
+      />
+      <span className="bg-ink text-paper-raised mt-1 block max-w-36 truncate rounded-xs px-1.5 py-0.5 text-[10px] shadow">
+        {name}
+      </span>
+    </div>
   );
 }
 

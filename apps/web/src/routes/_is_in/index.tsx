@@ -50,6 +50,7 @@ export const Route = createFileRoute("/_is_in/")({
 });
 
 function RouteComponent() {
+  const { user } = Route.useRouteContext();
   const navigate = Route.useNavigate();
   const createSlate = useCreateSlateMutation();
   const create = useCallback(
@@ -277,6 +278,7 @@ function RouteComponent() {
                     <RecentSlateCard
                       key={slate.id}
                       slate={slate}
+                      actorId={user.id}
                       presenceUsers={presenceBySlate[slate.id] ?? EMPTY_PRESENCE_USERS}
                     />
                   ))}
