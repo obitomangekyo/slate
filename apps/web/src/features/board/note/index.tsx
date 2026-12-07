@@ -16,6 +16,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { Button } from "#/components/ui/button";
 import { ButtonGroup } from "#/components/ui/button-group";
@@ -121,6 +122,7 @@ const NoteCard = memo(function NoteCard({
     offsetWorldX: number;
     offsetWorldY: number;
   } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   // Keep the starting size and world-space pointer so zoom never changes resize speed.
   const resizeOrigin = useRef<{
     pointerId: number;
@@ -217,9 +219,11 @@ const NoteCard = memo(function NoteCard({
   const handlePointerDown = useCallback(
     (event: PointerEvent<HTMLButtonElement>) => {
       event.stopPropagation();
-      // In connection mode, the next note click finishes the line instead of dragging the note.
-      if (activeTool === "connect" && pendingEdgeSourceId) {
-        createEdge(pendingEdgeSourceId, node.id);
+      // Connect mode uses a tap on the source, then a tap on the target. This
+      // keeps touch users from needing to drag a line between small cards.
+      if (activeTool === "connect") {
+        if (pendingEdgeSourceId) createEdge(pendingEdgeSourceId, node.id);
+        else startConnecting(node.id);
         return;
       }
       selectNode(node.id);
@@ -234,6 +238,7 @@ const NoteCard = memo(function NoteCard({
         offsetWorldX: pointerPosition.x - node.position.x,
         offsetWorldY: pointerPosition.y - node.position.y,
       };
+      setIsDragging(true);
     },
     [
       activeTool,
@@ -246,6 +251,7 @@ const NoteCard = memo(function NoteCard({
       pendingEdgeSourceId,
       screenToWorld,
       selectNode,
+      startConnecting,
     ],
   );
 
@@ -271,6 +277,7 @@ const NoteCard = memo(function NoteCard({
       const finalNode = useBoardStore.getState().nodes[node.id];
       if (finalNode) emitPreview({ position: finalNode.position }, true);
       dragOrigin.current = null;
+      setIsDragging(false);
       stopAutoPan();
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -450,10 +457,19 @@ const NoteCard = memo(function NoteCard({
       minHeight: node.dimensions.height,
       transform: `translate3d(${node.position.x}px, ${node.position.y}px, 0)`,
       pointerEvents: "auto" as const,
+      // Let nearby notes remain visible when the moving card passes over them.
+      opacity: isDragging ? 0.78 : 1,
       // Raise the selected card so its floating color and delete buttons stay clickable.
       zIndex: isSelected ? 1 : 0,
     }),
-    [isSelected, node.dimensions.height, node.dimensions.width, node.position.x, node.position.y],
+    [
+      isDragging,
+      isSelected,
+      node.dimensions.height,
+      node.dimensions.width,
+      node.position.x,
+      node.position.y,
+    ],
   );
 
   return (
