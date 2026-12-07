@@ -46,6 +46,7 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
   const [visibleWorldBounds, setVisibleWorldBounds] = useState<VisibleWorldBounds | null>(null);
   const [draftCursorWorld, setDraftCursorWorld] = useState<{ x: number; y: number } | null>(null);
   const pendingEdgeSourceId = useBoardStore((state) => state.pendingEdgeSourceId);
+  const activeTool = useBoardStore((state) => state.activeTool);
   const updateVisibleWorldBounds = useCallback((nextBounds: VisibleWorldBounds) => {
     setVisibleWorldBounds((currentBounds) => {
       if (
@@ -199,6 +200,10 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
           {/* The dots are decoration; notes sit above them on a separate moving layer. */}
           <canvas ref={dotGridCanvasRef} className="pointer-events-none size-full" />
 
+          {canEdit && activeTool === "connect" && (
+            <ConnectModeHint pending={Boolean(pendingEdgeSourceId)} />
+          )}
+
           {/* Camera movement updates this whole layer and leaves note positions in board space. */}
           <section
             ref={boardItemsStageRef}
@@ -246,6 +251,32 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
       />
       <DeleteNoteDialog />
     </>
+  );
+}
+
+function ConnectModeHint({ pending }: { pending: boolean }) {
+  const activeTool = useBoardStore((state) => state.activeTool);
+  const cancelConnecting = useBoardStore((state) => state.cancelConnecting);
+  if (activeTool !== "connect") return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-4 z-50 flex justify-center px-4">
+      <div className="border-line bg-paper-raised/95 text-ink flex items-center gap-3 rounded-sm border px-3 py-2 text-sm shadow-md">
+        <span>
+          {pending
+            ? "Tap another note to connect · Esc to cancel"
+            : "Tap a note to start a connection"}
+        </span>
+        {pending && (
+          <button
+            type="button"
+            className="text-muted hover:text-ink pointer-events-auto underline underline-offset-2"
+            onClick={cancelConnecting}
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
