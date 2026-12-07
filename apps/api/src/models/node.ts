@@ -21,6 +21,7 @@ const nodeSchema = new Schema(
     collaborationState: { type: Buffer, default: null },
     collaborationVersion: { type: Number, default: 0, required: true },
     collaborationSeedOwner: { type: String, default: null },
+    collaborationSeedAt: { type: Date, default: null },
     // Position and size are stored in board coordinates, not screen pixels.
     position: {
       x: { type: Number, required: true, default: 0 },

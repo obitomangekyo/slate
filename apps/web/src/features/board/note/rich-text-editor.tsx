@@ -80,7 +80,15 @@ export function RichTextEditor({
       content: string;
     }) => {
       if (message.slateId !== slateId || message.nodeId !== nodeId) return;
-      Y.applyUpdate(document, message.update, SERVER_UPDATE_ORIGIN);
+      try {
+        Y.applyUpdate(document, message.update, SERVER_UPDATE_ORIGIN);
+      } catch {
+        setConnectionError(
+          "This shared note needs to be reinitialized. Close and reopen it to retry.",
+        );
+        setIsReady(false);
+        return;
+      }
       onChange(message.content);
       setShouldSeed(false);
       setIsReady(true);
@@ -98,12 +106,24 @@ export function RichTextEditor({
         }
         setConnectionError(null);
         if (result.state) {
-          Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
+          if (retryId) clearTimeout(retryId);
+          try {
+            Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
+          } catch {
+            setConnectionError(
+              "This shared note needs to be reinitialized. Close and reopen it to retry.",
+            );
+            setIsReady(false);
+            return;
+          }
           setShouldSeed(false);
           setIsReady(true);
         } else if (result.shouldSeed) {
+          if (retryId) clearTimeout(retryId);
           setShouldSeed(true);
           setIsReady(true);
+        } else if (result.waiting) {
+          retryId = setTimeout(join, 1_000);
         }
         // A non-seed editor waits for the initializer's first durable update.
       });

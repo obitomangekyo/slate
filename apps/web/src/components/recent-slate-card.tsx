@@ -203,12 +203,18 @@ function SlatePresenceAvatars({ users }: { users: SlatePresence["users"] }) {
 
 export function RecentSlateCard({
   slate,
+  actorId,
   presenceUsers = EMPTY_PRESENCE,
 }: {
   slate: SlateSummary;
+  actorId: string;
   presenceUsers?: SlatePresence["users"];
 }) {
   const starMutation = useToggleStarredMutation();
+  const otherPresenceUsers = useMemo(
+    () => presenceUsers.filter((user) => user.userId !== actorId),
+    [actorId, presenceUsers],
+  );
   const slateRouteParams = useMemo(() => ({ slateId: slate.id }), [slate.id]);
   const toggleStar = useCallback(
     () => starMutation.mutate({ slateId: slate.id, starred: !slate.starred }),
@@ -239,9 +245,9 @@ export function RecentSlateCard({
           />
         </div>
       </Link>
-      {presenceUsers.length > 0 ? (
+      {otherPresenceUsers.length > 0 ? (
         <div className="border-line flex justify-end border-t px-3 py-2">
-          <SlatePresenceAvatars users={presenceUsers} />
+          <SlatePresenceAvatars users={otherPresenceUsers} />
         </div>
       ) : null}
       <Button

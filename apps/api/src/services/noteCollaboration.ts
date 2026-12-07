@@ -7,11 +7,47 @@ const MAX_COMPARE_AND_SWAP_ATTEMPTS = 8;
 const COLLABORATION_COMPACTION_INTERVAL = 100;
 
 export async function loadNoteCollaborationState(slateId: string, nodeId: string) {
-  const node = await CanvasNodeModel.findOne({ _id: nodeId, slateId })
-    .select("collaborationState")
-    .lean();
-  if (!node) throw new Error("Note not found.");
-  return node.collaborationState ? new Uint8Array(node.collaborationState) : null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const node = await CanvasNodeModel.findOne({ _id: nodeId, slateId })
+      .select("collaborationState")
+      .lean();
+    if (!node) throw new Error("Note not found.");
+    if (!node.collaborationState) return null;
+
+    const state = new Uint8Array(node.collaborationState);
+    if (isValidCollaborationState(state)) return state;
+
+    // Keep the regular HTML snapshot and let the next editor rebuild the Yjs state from it.
+    // Match the corrupt bytes so a concurrent valid update is never overwritten.
+    // eslint-disable-next-line no-await-in-loop
+    const reset = await CanvasNodeModel.updateOne(
+      { _id: nodeId, slateId, collaborationState: node.collaborationState },
+      {
+        $set: {
+          collaborationState: null,
+          collaborationVersion: 0,
+          collaborationSeedOwner: null,
+          collaborationSeedAt: null,
+        },
+      },
+    );
+    if (reset.modifiedCount === 1) return null;
+  }
+
+  throw new Error("Could not recover the shared note state.");
+}
+
+function isValidCollaborationState(state: Uint8Array) {
+  const document = new Y.Doc();
+  try {
+    Y.applyUpdate(document, state);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    document.destroy();
+  }
 }
 
 export async function applyNoteCollaborationUpdate({

@@ -2,19 +2,24 @@ import type { CanvasEdge, CanvasNode } from "@slate/shared";
 import { MAX_EDGE_LABEL_LENGTH } from "@slate/shared";
 import { Trash } from "iconoir-react";
 import {
+  type ComponentProps,
   type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
+  type ReactElement,
   useCallback,
   useMemo,
+  useState,
 } from "react";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
-  InputGroupInput,
+  InputGroupTextarea,
 } from "#/components/ui/input-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { buildDraftEdgePath, type RoutedEdge, routeBoardEdges } from "./edgeGeometry";
 import { useBoardStore } from "./useBoardStore";
 
@@ -22,6 +27,11 @@ const SVG_POINTER_NONE = { pointerEvents: "none" } satisfies CSSProperties;
 const SVG_EDGE_HIT_STYLE = { pointerEvents: "stroke", cursor: "pointer" } satisfies CSSProperties;
 const SVG_POINTER_AUTO = { pointerEvents: "auto" } satisfies CSSProperties;
 const SVG_OVERFLOW_VISIBLE = { overflow: "visible" } satisfies CSSProperties;
+const stopLabelPointerDown = (event: PointerEvent<HTMLButtonElement>) => event.stopPropagation();
+type TooltipRender = Exclude<
+  NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
+  ReactElement
+>;
 
 export function BoardEdgesLayer({
   draftCursorWorld,
@@ -46,8 +56,8 @@ export function BoardEdgesLayer({
     <svg
       aria-label="Note connections"
       className="absolute top-0 left-0 overflow-visible"
-      width="1"
-      height="1"
+      width="100%"
+      height="100%"
       style={SVG_POINTER_NONE}
     >
       <defs>
@@ -127,17 +137,42 @@ function BoardEdgeItem({
   const selectEdge = useBoardStore((state) => state.selectEdge);
   const updateEdgeLabel = useBoardStore((state) => state.updateEdgeLabel);
   const deleteEdge = useBoardStore((state) => state.deleteEdge);
+  const [editingLabel, setEditingLabel] = useState(false);
   const handleSelect = useCallback(() => selectEdge(edge.id), [edge.id, selectEdge]);
   const handleDelete = useCallback(() => deleteEdge(edge.id), [deleteEdge, edge.id]);
   const handleLabelBlur = useCallback(
-    (event: FocusEvent<HTMLInputElement>) => {
+    (event: FocusEvent<HTMLTextAreaElement>) => {
       updateEdgeLabel(edge.id, event.currentTarget.value || undefined);
+      setEditingLabel(false);
     },
     [edge.id, updateEdgeLabel],
   );
-  const handleLabelKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") event.currentTarget.blur();
+  const handleLabelKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.blur();
   }, []);
+  const handleLabelDoubleClick = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      if (canEdit) setEditingLabel(true);
+    },
+    [canEdit],
+  );
+  const renderLabelTrigger: TooltipRender = useCallback(
+    (props) => (
+      <button
+        {...props}
+        type="button"
+        onClick={handleSelect}
+        onDoubleClick={handleLabelDoubleClick}
+        onPointerDown={stopLabelPointerDown}
+        aria-label={`${edge.label ?? "Connection"}. Double click to edit connection label`}
+        className="border-line bg-paper-raised/95 text-ink pointer-events-auto mx-auto block w-fit max-w-full overflow-hidden rounded-xs border px-2 py-1 text-xs leading-4 whitespace-nowrap shadow-sm"
+      >
+        {middleTruncate(edge.label ?? "", 18)}
+      </button>
+    ),
+    [edge.label, handleLabelDoubleClick, handleSelect],
+  );
   const handlePointerDown = useCallback(
     (event: PointerEvent<SVGPathElement>) => {
       event.stopPropagation();
@@ -182,7 +217,7 @@ function BoardEdgeItem({
           className="focus-visible:ring-mineral size-5 rounded-full bg-transparent outline-none focus-visible:ring-2"
         />
       </foreignObject>
-      {edge.label && (!selected || !canEdit) && (
+      {edge.label && !editingLabel && (
         <foreignObject
           x={label.x - 90}
           y={label.y - 14}
@@ -190,32 +225,32 @@ function BoardEdgeItem({
           height="28"
           style={SVG_POINTER_AUTO}
         >
-          {/* This paper badge keeps the words readable where a line passes underneath. */}
-          <span
-            title={edge.label}
-            className="border-line bg-paper-raised/95 text-ink pointer-events-auto mx-auto block w-fit max-w-full truncate rounded-xs border px-2 py-1 text-xs leading-4 shadow-sm"
-          >
-            {edge.label}
-          </span>
+          <Tooltip>
+            <TooltipTrigger render={renderLabelTrigger} />
+            <TooltipContent className="max-w-sm break-words whitespace-pre-wrap">
+              {edge.label}
+            </TooltipContent>
+          </Tooltip>
         </foreignObject>
       )}
-      {selected && canEdit && (
+      {(editingLabel || (selected && canEdit && !edge.label)) && (
         <foreignObject
           x={label.x - 122}
-          y={label.y - 18}
+          y={label.y - 32}
           width="244"
-          height="36"
+          height="64"
           style={SVG_OVERFLOW_VISIBLE}
         >
           <InputGroup
-            className="border-line bg-paper-raised pointer-events-auto w-full shadow-md"
+            className="border-line bg-paper-raised pointer-events-auto h-full w-full shadow-md"
             onPointerDown={stopPointerPropagation}
           >
-            <InputGroupInput
+            <InputGroupTextarea
               aria-label="Connection label"
               defaultValue={edge.label ?? ""}
               maxLength={MAX_EDGE_LABEL_LENGTH}
               placeholder="Add a label"
+              rows={2}
               onBlur={handleLabelBlur}
               onKeyDown={handleLabelKeyDown}
             />
@@ -234,4 +269,11 @@ function BoardEdgeItem({
       )}
     </g>
   );
+}
+
+function middleTruncate(value: string, limit: number) {
+  if (value.length <= limit) return value;
+  const head = Math.ceil((limit - 1) / 2);
+  const tail = Math.floor((limit - 1) / 2);
+  return `${value.slice(0, head)}...${value.slice(-tail)}`;
 }

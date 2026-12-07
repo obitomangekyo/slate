@@ -34,6 +34,7 @@ interface BoardClientEvents {
     acknowledge: (result: BoardMutationAcknowledgement) => void,
   ) => void;
   "board:preview": (preview: BoardPreview) => void;
+  "board:cursor": (cursor: { slateId: string; position: { x: number; y: number } | null }) => void;
   "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
   "note:collaboration:join": (
     request: { slateId: string; nodeId: string },
@@ -41,6 +42,7 @@ interface BoardClientEvents {
       ok: boolean;
       state?: Uint8Array | null;
       shouldSeed?: boolean;
+      waiting?: boolean;
       message?: string;
     }) => void,
   ) => void;
@@ -60,6 +62,12 @@ interface BoardServerEvents {
   "board:changed": (message: BoardChangedMessage) => void;
   "board:mutation:applied": (message: BoardMutationApplied) => void;
   "board:preview": (preview: BoardPreview) => void;
+  "board:cursor": (cursor: {
+    slateId: string;
+    userId: string;
+    name: string;
+    position: { x: number; y: number } | null;
+  }) => void;
   "board:presence": (presence: SlatePresence) => void;
   "note:collaboration:update": (message: {
     slateId: string;
