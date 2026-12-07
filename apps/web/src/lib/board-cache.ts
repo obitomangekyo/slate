@@ -357,7 +357,10 @@ async function sendMutation<T>(
         .emitWithAck("board:mutation", { slateId, mutation });
       if (acknowledgement.ok) return { data: { data: acknowledgement.result } } as unknown as T;
       if (acknowledgement.status < 500)
-        throw Object.assign(new Error(acknowledgement.message), { deterministic: true });
+        throw Object.assign(new Error(acknowledgement.message), {
+          deterministic: true,
+          status: acknowledgement.status,
+        });
     } catch (error) {
       if (error && typeof error === "object" && "deterministic" in error) throw error;
       // The server may have saved it despite the timeout, so HTTP reuses this ID to avoid saving it twice.

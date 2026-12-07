@@ -27,6 +27,10 @@ import { useBoardRealtime } from "./useBoardRealtime";
 import { useBoardStore } from "./useBoardStore";
 import { useCanvasResolutionSync } from "./useCanvasResolutionSync";
 
+const LIVE_CURSOR_LABEL_STYLE: CSSProperties = {
+  transform: "scale(var(--board-inverse-zoom, 1))",
+};
+
 // The whole board screen.
 interface BoardProps {
   slateId: string;
@@ -99,8 +103,8 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
     const currentBoardId = useBoardStore.getState().slateId;
     if (currentBoardId !== slateId) hydrateBoard(slateId, nodes, edges);
     else {
-      useBoardStore.getState().mergeRemoteNodes(nodes);
-      useBoardStore.getState().mergeRemoteEdges(edges);
+      useBoardStore.getState().mergeRemoteNodes(nodes, true);
+      useBoardStore.getState().mergeRemoteEdges(edges, true);
     }
   }, [edges, hydrateBoard, nodes, slateId]);
 
@@ -286,9 +290,12 @@ function LiveCursor({ name, x, y }: { name: string; x: number; y: number }) {
     <div className="pointer-events-none absolute z-40" style={style}>
       <span
         aria-hidden="true"
-        className="border-paper-raised bg-clay block size-3 rotate-[-35deg] rounded-xs border shadow-sm"
+        className="border-paper-raised bg-clay block size-1.5 -rotate-45 rounded-xs border shadow-sm"
       />
-      <span className="bg-ink text-paper-raised mt-1 block max-w-36 truncate rounded-xs px-1.5 py-0.5 text-[10px] shadow">
+      <span
+        className="bg-ink text-paper-raised mt-1 block max-w-36 origin-top-left truncate rounded-xs px-1.5 py-0.5 text-[10px] shadow"
+        style={LIVE_CURSOR_LABEL_STYLE}
+      >
         {name}
       </span>
     </div>
