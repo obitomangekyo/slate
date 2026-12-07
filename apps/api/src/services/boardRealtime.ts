@@ -38,6 +38,7 @@ interface BoardClientEvents {
     acknowledge: (result: BoardMutationAcknowledgement) => void,
   ) => void;
   "board:preview": (preview: BoardPreview) => void;
+  "board:cursor": (cursor: { slateId: string; position: { x: number; y: number } | null }) => void;
   "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
   "note:collaboration:join": (
     request: { slateId: string; nodeId: string },
@@ -45,6 +46,7 @@ interface BoardClientEvents {
       ok: boolean;
       state?: Uint8Array | null;
       shouldSeed?: boolean;
+      waiting?: boolean;
       message?: string;
     }) => void,
   ) => void;
@@ -71,6 +73,12 @@ interface BoardServerEvents {
     deletedEdgeId?: string;
   }) => void;
   "board:preview": (preview: BoardPreview) => void;
+  "board:cursor": (cursor: {
+    slateId: string;
+    userId: string;
+    name: string;
+    position: { x: number; y: number } | null;
+  }) => void;
   "board:presence": (presence: SlatePresence) => void;
   "note:collaboration:update": (message: {
     slateId: string;
@@ -111,6 +119,8 @@ const BoardPreviewSchema = z
   })
   .refine((preview) => preview.position || preview.dimensions);
 type BoardPreview = z.infer<typeof BoardPreviewSchema>;
+const BoardCursorSchema = z.object({ slateId: z.string(), position: PointSchema.nullable() });
+const COLLABORATION_SEED_LEASE_MS = 15_000;
 
 type BoardHistoryAcknowledgement =
   | {
@@ -154,6 +164,15 @@ export function attachBoardRealtime(httpServer: HttpServer) {
   });
 
   boardIo.on("connection", (socket) => {
+    socket.on("board:cursor", (input) => {
+      const cursor = BoardCursorSchema.safeParse(input);
+      if (!cursor.success || !socket.data.joinedSlateIds.includes(cursor.data.slateId)) return;
+      socket.to(boardRoom(cursor.data.slateId)).emit("board:cursor", {
+        ...cursor.data,
+        userId: socket.data.userId ?? socket.id,
+        name: socket.data.userName ?? "Guest",
+      });
+    });
     socket.on("board:presence:update", (input) => {
       const update = PresenceUpdateSchema.safeParse(input);
       if (!update.success || !socket.data.joinedSlateIds.includes(update.data.slateId)) return;
@@ -198,6 +217,13 @@ export function attachBoardRealtime(httpServer: HttpServer) {
     });
 
     socket.on("board:leave", (slateId) => {
+      if (socket.data.joinedSlateIds.includes(slateId))
+        socket.to(boardRoom(slateId)).emit("board:cursor", {
+          slateId,
+          userId: socket.data.userId ?? socket.id,
+          name: socket.data.userName ?? "Guest",
+          position: null,
+        });
       socket.leave(boardRoom(slateId));
       socket.leave(presenceRoom(slateId));
       socket.data.joinedSlateIds = socket.data.joinedSlateIds.filter((id) => id !== slateId);
@@ -249,26 +275,50 @@ export function attachBoardRealtime(httpServer: HttpServer) {
           acknowledge({ ok: false, message: "Join this board before opening a shared note." });
           return;
         }
+        if (!socket.data.editorSlateIds.includes(slateId)) {
+          acknowledge({ ok: false, message: "Editor access is required to open a shared note." });
+          return;
+        }
         const node = await CanvasNodeModel.findOne({ _id: nodeId, slateId })
-          .select("collaborationState collaborationSeedOwner")
+          .select("collaborationState collaborationSeedOwner collaborationSeedAt")
           .lean();
         if (!node) {
           acknowledge({ ok: false, message: "Note not found." });
           return;
         }
-        if (node.collaborationState) {
-          acknowledge({ ok: true, state: new Uint8Array(node.collaborationState) });
+        const existingState = await loadNoteCollaborationState(slateId, nodeId);
+        if (existingState) {
+          acknowledge({ ok: true, state: existingState });
           return;
         }
         // Only one editor seeds legacy HTML into Yjs; other editors wait for that
         // initial update instead of inserting duplicate copies into the CRDT.
+        const staleBefore = new Date(Date.now() - COLLABORATION_SEED_LEASE_MS);
         const claim = await CanvasNodeModel.findOneAndUpdate(
-          { _id: nodeId, slateId, collaborationState: null, collaborationSeedOwner: null },
-          { $set: { collaborationSeedOwner: socket.id } },
+          {
+            _id: nodeId,
+            slateId,
+            collaborationState: null,
+            $or: [
+              { collaborationSeedOwner: null },
+              { collaborationSeedAt: { $lt: staleBefore } },
+              { collaborationSeedAt: null },
+            ],
+          },
+          { $set: { collaborationSeedOwner: socket.id, collaborationSeedAt: new Date() } },
           { returnDocument: "after" },
         )
           .select("_id")
           .lean();
+        if (claim && node.collaborationSeedOwner && node.collaborationSeedOwner !== socket.id) {
+          const previousOwner = boardIo?.sockets.sockets.get(node.collaborationSeedOwner);
+          if (previousOwner) {
+            const seedKey = `${slateId}:${nodeId}`;
+            previousOwner.data.collaborationSeedNodeIds =
+              previousOwner.data.collaborationSeedNodeIds.filter((id) => id !== seedKey);
+            previousOwner.emit("note:collaboration:seed:released", { slateId, nodeId });
+          }
+        }
         const latestState = await loadNoteCollaborationState(slateId, nodeId);
         const shouldSeed = Boolean(claim && socket.data.editorSlateIds.includes(slateId));
         if (shouldSeed) {
@@ -277,7 +327,12 @@ export function attachBoardRealtime(httpServer: HttpServer) {
             `${slateId}:${nodeId}`,
           ];
         }
-        acknowledge({ ok: true, state: latestState, shouldSeed });
+        acknowledge({
+          ok: true,
+          state: latestState,
+          shouldSeed,
+          waiting: !latestState && !shouldSeed,
+        });
       } catch {
         acknowledge({ ok: false, message: "Could not open shared note." });
       }
@@ -306,7 +361,7 @@ export function attachBoardRealtime(httpServer: HttpServer) {
         );
         await CanvasNodeModel.updateOne(
           { _id: parsed.data.nodeId, slateId: parsed.data.slateId },
-          { $set: { collaborationSeedOwner: null } },
+          { $set: { collaborationSeedOwner: null, collaborationSeedAt: null } },
         );
         // Broadcast only after MongoDB accepts the CRDT update, so collaborators
         // never observe a change that the server has not durably merged.
@@ -334,7 +389,7 @@ export function attachBoardRealtime(httpServer: HttpServer) {
           collaborationState: null,
           collaborationSeedOwner: socket.id,
         },
-        { $set: { collaborationSeedOwner: null } },
+        { $set: { collaborationSeedOwner: null, collaborationSeedAt: null } },
       );
       if (result.modifiedCount) {
         boardIo?.to(boardRoom(slateId)).emit("note:collaboration:seed:released", {
@@ -429,6 +484,13 @@ export function attachBoardRealtime(httpServer: HttpServer) {
 
     socket.on("disconnect", async () => {
       const joinedSlateIds = [...socket.data.joinedSlateIds];
+      for (const slateId of joinedSlateIds)
+        socket.to(boardRoom(slateId)).emit("board:cursor", {
+          slateId,
+          userId: socket.data.userId ?? socket.id,
+          name: socket.data.userName ?? "Guest",
+          position: null,
+        });
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
       const releasedSeeds = await Promise.all(
@@ -442,7 +504,7 @@ export function attachBoardRealtime(httpServer: HttpServer) {
               collaborationState: null,
               collaborationSeedOwner: socket.id,
             },
-            { $set: { collaborationSeedOwner: null } },
+            { $set: { collaborationSeedOwner: null, collaborationSeedAt: null } },
           );
           return result.modifiedCount ? { slateId, nodeId } : null;
         }),
