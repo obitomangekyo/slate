@@ -28,7 +28,7 @@ import * as Y from "yjs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME } from "#/features/board/note-content";
 import { useBoardStore } from "#/features/board/useBoardStore";
-import { boardSocket } from "#/lib/board-socket";
+import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
 
 type TooltipRender = Exclude<
   NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
@@ -96,23 +96,24 @@ export function RichTextEditor({
       setIsReady(true);
     };
     const join = () => {
-      boardSocket.emit("note:collaboration:join", { slateId, nodeId }, (result) => {
+      boardSocket.emit(SOCKET_EVENTS.NOTE_COLLABORATION_JOIN, { slateId, nodeId }, (result) => {
         if (disposed) return;
         if (!result.ok) {
           setNodeCollaborating(nodeId, false);
-          if (result.message === "Join this board before opening a shared note.") {
+          if (result.error.code === "NOT_READY" && result.error.retryable) {
             retryId = setTimeout(join, 250);
           } else {
-            setConnectionError(result.message ?? "Could not connect to this shared note.");
+            setConnectionError(result.error.message);
           }
           return;
         }
         setConnectionError(null);
-        if (result.state) {
+        const joinedNote = result.data;
+        if (joinedNote.state) {
           setNodeCollaborating(nodeId, true);
           if (retryId) clearTimeout(retryId);
           try {
-            Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
+            Y.applyUpdate(document, joinedNote.state, SERVER_UPDATE_ORIGIN);
           } catch {
             setConnectionError(
               "This shared note needs to be reinitialized. Close and reopen it to retry.",
@@ -122,12 +123,12 @@ export function RichTextEditor({
           }
           setShouldSeed(false);
           setIsReady(true);
-        } else if (result.shouldSeed) {
+        } else if (joinedNote.shouldSeed) {
           setNodeCollaborating(nodeId, true);
           if (retryId) clearTimeout(retryId);
           setShouldSeed(true);
           setIsReady(true);
-        } else if (result.waiting) {
+        } else if (joinedNote.waiting) {
           retryId = setTimeout(join, 1_000);
         }
         // A non-seed editor waits for the initializer's first durable update.
@@ -139,8 +140,8 @@ export function RichTextEditor({
       join();
     };
 
-    boardSocket.on("note:collaboration:update", handleRemoteUpdate);
-    boardSocket.on("note:collaboration:seed:released", handleSeedReleased);
+    boardSocket.on(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, handleRemoteUpdate);
+    boardSocket.on(SOCKET_EVENTS.NOTE_COLLABORATION_SEED_RELEASED, handleSeedReleased);
     boardSocket.on("connect", join);
     if (boardSocket.connected) join();
     else boardSocket.connect();
@@ -148,10 +149,11 @@ export function RichTextEditor({
     return () => {
       disposed = true;
       if (retryId) clearTimeout(retryId);
-      boardSocket.off("note:collaboration:update", handleRemoteUpdate);
-      boardSocket.off("note:collaboration:seed:released", handleSeedReleased);
+      boardSocket.off(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, handleRemoteUpdate);
+      boardSocket.off(SOCKET_EVENTS.NOTE_COLLABORATION_SEED_RELEASED, handleSeedReleased);
       boardSocket.off("connect", join);
-      if (boardSocket.connected) boardSocket.emit("note:collaboration:leave", { slateId, nodeId });
+      if (boardSocket.connected)
+        boardSocket.emit(SOCKET_EVENTS.NOTE_COLLABORATION_LEAVE, { slateId, nodeId });
       setNodeCollaborating(nodeId, false);
     };
   }, [document, isPersisted, nodeId, onChange, setNodeCollaborating, slateId]);
@@ -373,10 +375,11 @@ function ConnectedRichTextEditor({
   useEffect(() => {
     const handleReconnect = () => {
       if (!editor || !boardSocket.connected) return;
-      boardSocket.emit("note:collaboration:join", { slateId, nodeId }, (result) => {
+      boardSocket.emit(SOCKET_EVENTS.NOTE_COLLABORATION_JOIN, { slateId, nodeId }, (result) => {
         if (!result.ok) return;
-        if (result.state) Y.applyUpdate(document, result.state, SERVER_UPDATE_ORIGIN);
-        if (result.state || result.shouldSeed) {
+        if (!result.ok) return;
+        if (result.data.state) Y.applyUpdate(document, result.data.state, SERVER_UPDATE_ORIGIN);
+        if (result.data.state || result.data.shouldSeed) {
           needsFullSyncRef.current = true;
           flushPendingUpdates(true, editor);
         }
@@ -518,9 +521,9 @@ async function emitCollaborationUpdate(
   try {
     const result = await boardSocket
       .timeout(10_000)
-      .emitWithAck("note:collaboration:update", request);
+      .emitWithAck(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, request);
     if (result.ok) return true;
-    throw new Error(result.message ?? "Could not sync this note yet.");
+    throw new Error(result.error.message);
   } catch (error) {
     if (retryAttempt < 2 && boardSocket.connected) {
       await new Promise((resolve) => setTimeout(resolve, 250 * (retryAttempt + 1)));

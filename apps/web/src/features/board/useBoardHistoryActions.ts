@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { toastManager } from "#/components/ui/toast";
 import { useBoardStore } from "#/features/board/useBoardStore";
-import { boardSocket } from "#/lib/board-socket";
+import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
 
 // The server owns the shared undo/redo stacks so everyone follows one board timeline.
 export function useBoardHistoryActions(
@@ -32,43 +32,47 @@ export function useBoardHistoryActions(
         setPendingDirection(null);
         return;
       }
-      boardSocket.emit("board:history:step", { slateId, direction }, (acknowledgement) => {
-        pendingRef.current = false;
-        setPendingDirection(null);
-        if (!acknowledgement.ok) {
-          toastManager.add({
-            type: "error",
-            title: `Could not ${direction} this change`,
-            description: acknowledgement.message,
-          });
-          return;
-        }
-        const result = acknowledgement.result;
-        if (result.kind === "empty") {
-          toastManager.add({ title: result.message });
-          return;
-        }
-        const store = useBoardStore.getState();
-        if (result.kind === "node") {
-          store.setEditingNode(null);
-          store.mergeRemoteNodes([result.node]);
-        } else if (result.kind === "edge") {
-          // Replace or remove the local line with the exact version the server restored.
-          if (result.edge)
-            store.mergeRemoteEdges([
-              ...Object.values(store.edges).filter((edge) => edge.id !== result.edgeId),
-              result.edge,
-            ]);
-          else
-            store.mergeRemoteEdges(
-              Object.values(store.edges).filter((edge) => edge.id !== result.edgeId),
-            );
-        } else {
-          store.removeRemoteNode(result.nodeId);
-        }
-        toastManager.add({ type: "success", title: result.message });
-        queryClient.invalidateQueries({ queryKey: ["boards", slateId, "activity"] });
-      });
+      boardSocket.emit(
+        SOCKET_EVENTS.BOARD_HISTORY_STEP,
+        { slateId, direction },
+        (acknowledgement) => {
+          pendingRef.current = false;
+          setPendingDirection(null);
+          if (!acknowledgement.ok) {
+            toastManager.add({
+              type: "error",
+              title: `Could not ${direction} this change`,
+              description: acknowledgement.error.message,
+            });
+            return;
+          }
+          const result = acknowledgement.data;
+          if (result.kind === "empty") {
+            toastManager.add({ title: result.message });
+            return;
+          }
+          const store = useBoardStore.getState();
+          if (result.kind === "node") {
+            store.setEditingNode(null);
+            store.mergeRemoteNodes([result.node]);
+          } else if (result.kind === "edge") {
+            // Replace or remove the local line with the exact version the server restored.
+            if (result.edge)
+              store.mergeRemoteEdges([
+                ...Object.values(store.edges).filter((edge) => edge.id !== result.edgeId),
+                result.edge,
+              ]);
+            else
+              store.mergeRemoteEdges(
+                Object.values(store.edges).filter((edge) => edge.id !== result.edgeId),
+              );
+          } else {
+            store.removeRemoteNode(result.nodeId);
+          }
+          toastManager.add({ type: "success", title: result.message });
+          queryClient.invalidateQueries({ queryKey: ["boards", slateId, "activity"] });
+        },
+      );
     },
     [flushPendingChanges, queryClient, slateId],
   );

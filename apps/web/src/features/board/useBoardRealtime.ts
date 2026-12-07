@@ -9,6 +9,7 @@ import {
   boardSocket,
   type SlatePresence,
   type SlatePresenceStatus,
+  SOCKET_EVENTS,
 } from "#/lib/board-socket";
 
 const PRESENCE_IDLE_TIMEOUT_MS = 2 * 60 * 1_000;
@@ -109,7 +110,7 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
     const sendPresenceStatus = (status: SlatePresenceStatus) => {
       if (!isJoined || !boardSocket.connected || currentPresenceStatus === status) return;
       currentPresenceStatus = status;
-      boardSocket.emit("board:presence:update", { slateId, status });
+      boardSocket.emit(SOCKET_EVENTS.BOARD_PRESENCE_UPDATE, { slateId, status });
     };
     sendPresenceStatusRef.current = sendPresenceStatus;
     const handleDisconnect = () => {
@@ -121,7 +122,7 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
 
     const joinBoard = () => {
       isJoined = false;
-      boardSocket.emit("board:join", slateId, (result) => {
+      boardSocket.emit(SOCKET_EVENTS.BOARD_JOIN, slateId, (result) => {
         if (!result.ok) {
           setNetworkState(navigator.onLine ? "reconnecting" : "offline");
           return;
@@ -148,11 +149,11 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
     boardSocket.on("disconnect", handleDisconnect);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-    boardSocket.on("board:changed", refreshBoardQueries);
-    boardSocket.on("board:presence", updatePresence);
-    boardSocket.on("board:mutation:applied", applyBoardMutation);
-    boardSocket.on("board:preview", applyBoardPreview);
-    boardSocket.on("note:collaboration:update", applyNoteCollaboration);
+    boardSocket.on(SOCKET_EVENTS.BOARD_CHANGED, refreshBoardQueries);
+    boardSocket.on(SOCKET_EVENTS.BOARD_PRESENCE, updatePresence);
+    boardSocket.on(SOCKET_EVENTS.BOARD_MUTATION_APPLIED, applyBoardMutation);
+    boardSocket.on(SOCKET_EVENTS.BOARD_PREVIEW, applyBoardPreview);
+    boardSocket.on(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, applyNoteCollaboration);
     if (boardSocket.connected) joinBoard();
     else boardSocket.connect();
 
@@ -162,12 +163,12 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
       boardSocket.off("disconnect", handleDisconnect);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-      boardSocket.off("board:changed", refreshBoardQueries);
-      boardSocket.off("board:presence", updatePresence);
-      boardSocket.off("board:mutation:applied", applyBoardMutation);
-      boardSocket.off("board:preview", applyBoardPreview);
-      boardSocket.off("note:collaboration:update", applyNoteCollaboration);
-      boardSocket.emit("board:leave", slateId);
+      boardSocket.off(SOCKET_EVENTS.BOARD_CHANGED, refreshBoardQueries);
+      boardSocket.off(SOCKET_EVENTS.BOARD_PRESENCE, updatePresence);
+      boardSocket.off(SOCKET_EVENTS.BOARD_MUTATION_APPLIED, applyBoardMutation);
+      boardSocket.off(SOCKET_EVENTS.BOARD_PREVIEW, applyBoardPreview);
+      boardSocket.off(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, applyNoteCollaboration);
+      boardSocket.emit(SOCKET_EVENTS.BOARD_LEAVE, slateId);
       boardSocket.disconnect();
     };
   }, [

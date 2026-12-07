@@ -1,21 +1,23 @@
 // Export shared auth contracts so both apps validate and type the same payloads.
+export type {
+  AuthUser,
+  EmailVerificationChallenge,
+  LoginInput,
+  RegisterInput,
+  ResendEmailVerificationResponse,
+} from "#/auth";
 export {
-  type AuthUser,
   EmailInputSchema,
-  type EmailVerificationChallenge,
   EmailVerificationChallengeSchema,
-  type LoginInput,
   LoginInputSchema,
-  type RegisterInput,
   RegisterInputSchema,
-  type ResendEmailVerificationResponse,
   ResendEmailVerificationResponseSchema,
   UserSchema,
 } from "#/auth";
 // Export common canvas values and limits from one stable package entry point.
+export type { CollaboratorRole } from "#/constants";
 export {
   COLLABORATOR_ROLES,
-  type CollaboratorRole,
   CURSOR_COLORS,
   DEFAULT_NOTE_DIMENSIONS,
   MAX_EDGE_LABEL_LENGTH,
@@ -30,45 +32,83 @@ export {
   NODE_TONES,
 } from "#/constants";
 // Keep response envelope contracts available to both web and API code.
-export {
-  type ApiErrorResponse,
-  ApiErrorSchema,
-  type ApiSuccessResponse,
+export type {
+  ApiErrorResponse,
+  ApiSuccessResponse,
 } from "#/error";
-// Export the canvas data shapes used when reading and writing board contents.
+export { ApiErrorSchema } from "#/error";
+// Share Socket.IO event contracts so client and server use one wire protocol.
+export type {
+  AckErrorCode,
+  AckResult,
+  BoardChangedMessage,
+  BoardCursorMessage,
+  BoardHistoryAcknowledgement,
+  BoardMutationAcknowledgement,
+  BoardMutationResult,
+  BoardPresence,
+  BoardPreview,
+  ClientToServerEvents,
+  NoteCollaborationJoinResult,
+  NoteCollaborationRequest,
+  ServerToClientEvents,
+  SlatePresenceStatus,
+  VoidAcknowledgement,
+} from "#/events";
 export {
-  type BoardActivity,
+  AckErrorCodeSchema,
+  AckFailureSchema,
+  ackFailure,
+  ackResultSchema,
+  ackSuccess,
+  BoardCursorPayloadSchema,
+  BoardHistoryStepPayloadSchema,
+  BoardJoinPayloadSchema,
+  BoardMutationRequestSchema,
+  BoardPresenceUpdateSchema,
+  BoardPreviewSchema,
+  BoardWatchPayloadSchema,
+  NoteCollaborationJoinPayloadSchema,
+  NoteCollaborationLeavePayloadSchema,
+  NoteCollaborationUpdatePayloadSchema,
+  SOCKET_EVENTS,
+} from "#/events";
+// Export the canvas data shapes used when reading and writing board contents.
+export type {
+  BoardActivity,
+  BoardMutation,
+  BoardUndoResult,
+  CanvasEdge,
+  CanvasNode,
+  CreateSlateInput,
+  Dimensions,
+  InviteSlateCollaborator,
+  InviteSlateCollaboratorResult,
+  InviteSlateCollaboratorsInput,
+  NodeTone,
+  Point,
+  SlateDetail,
+  SlateMeta,
+  SlateSummary,
+  UpdateSlateCollaboratorRole,
+  UpdateSlateInput,
+} from "#/schemas";
+export {
   BoardActivitySchema,
-  type BoardMutation,
   BoardMutationSchema,
-  type BoardUndoResult,
   BoardUndoResultSchema,
-  type CanvasEdge,
   CanvasEdgeSchema,
-  type CanvasNode,
   CanvasNodeSchema,
-  type CreateSlateInput,
   CreateSlateInputSchema,
-  type Dimensions,
   DimensionsSchema,
-  type InviteSlateCollaborator,
-  type InviteSlateCollaboratorResult,
   InviteSlateCollaboratorResultSchema,
   InviteSlateCollaboratorSchema,
-  type InviteSlateCollaboratorsInput,
   InviteSlateCollaboratorsInputSchema,
-  type NodeTone,
   NodeToneSchema,
-  type Point,
   PointSchema,
-  type SlateDetail,
   SlateDetailSchema,
-  type SlateMeta,
   SlateMetaSchema,
-  type SlateSummary,
   SlateSummarySchema,
-  type UpdateSlateCollaboratorRole,
   UpdateSlateCollaboratorRoleSchema,
-  type UpdateSlateInput,
   UpdateSlateInputSchema,
 } from "#/schemas";

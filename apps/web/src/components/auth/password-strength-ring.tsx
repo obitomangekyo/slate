@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 type Props = {
   score?: number;
   label?: string;
@@ -18,7 +20,7 @@ const SEGMENT_KEYS = ["first", "second", "third", "fourth", "fifth"] as const;
 const CENTER = RING.size / 2;
 const RADIUS = RING.size * RING.radiusRatio;
 const STROKE_WIDTH = RING.size * RING.strokeRatio;
-const RING_STYLE = { width: `${RING.size}px`, height: `${RING.size}px` };
+const RING_STYLE = { width: `${RING.size}px`, height: `${RING.size}px` } satisfies CSSProperties;
 
 function pointOnRing(angleDegrees: number): [number, number] {
   // SVG positions use radians, so convert the human-readable angle before drawing.

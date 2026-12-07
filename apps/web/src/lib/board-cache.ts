@@ -1,7 +1,7 @@
 import type { BoardMutation, CanvasEdge, CanvasNode, SlateDetail } from "@slate/shared";
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 import { api } from "#/lib/api";
-import { boardSocket } from "#/lib/board-socket";
+import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
 
 interface PendingBoardChange {
   key: string;
@@ -354,12 +354,12 @@ async function sendMutation<T>(
       // Wait for the live board to confirm the save before trying the HTTP path.
       const acknowledgement = await boardSocket
         .timeout(5_000)
-        .emitWithAck("board:mutation", { slateId, mutation });
-      if (acknowledgement.ok) return { data: { data: acknowledgement.result } } as unknown as T;
-      if (acknowledgement.status < 500)
-        throw Object.assign(new Error(acknowledgement.message), {
+        .emitWithAck(SOCKET_EVENTS.BOARD_MUTATION, { slateId, mutation });
+      if (acknowledgement.ok) return { data: { data: acknowledgement.data } } as unknown as T;
+      if (acknowledgement.error.status && acknowledgement.error.status < 500)
+        throw Object.assign(new Error(acknowledgement.error.message), {
           deterministic: true,
-          status: acknowledgement.status,
+          status: acknowledgement.error.status,
         });
     } catch (error) {
       if (error && typeof error === "object" && "deterministic" in error) throw error;

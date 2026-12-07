@@ -1,14 +1,26 @@
 import type { Server as HttpServer } from "node:http";
 import {
-  BoardMutationSchema,
-  DimensionsSchema,
-  MAX_NOTE_CONTENT_LENGTH,
-  PointSchema,
+  ackFailure,
+  ackSuccess,
+  BoardCursorPayloadSchema,
+  BoardHistoryStepPayloadSchema,
+  BoardJoinPayloadSchema,
+  BoardMutationRequestSchema,
+  type BoardMutationResult,
+  BoardPresenceUpdateSchema,
+  BoardPreviewSchema,
+  BoardWatchPayloadSchema,
+  type ClientToServerEvents,
+  NoteCollaborationJoinPayloadSchema,
+  NoteCollaborationLeavePayloadSchema,
+  NoteCollaborationUpdatePayloadSchema,
+  type ServerToClientEvents,
+  type SlatePresenceStatus,
+  SOCKET_EVENTS,
 } from "@slate/shared";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { createClient } from "redis";
 import { Server } from "socket.io";
-import { z } from "zod";
 import { env } from "#/env";
 import { ACCESS_COOKIE_NAME, verifyAccessToken } from "#/lib/auth";
 import { CanvasNodeModel } from "#/models/node";
@@ -21,80 +33,10 @@ import {
 } from "#/services/noteCollaboration";
 import { logger } from "#/utils/logger";
 
-interface BoardClientEvents {
-  "board:join": (
-    slateId: string,
-    acknowledge: (result: { ok: boolean; message?: string }) => void,
-  ) => void;
-  "board:leave": (slateId: string) => void;
-  "board:watch": (
-    slateId: string,
-    acknowledge: (result: { ok: boolean; message?: string }) => void,
-  ) => void;
-  "board:unwatch": (slateId: string) => void;
-  "board:history:step": (
-    request: { slateId: string; direction: "undo" | "redo" },
-    acknowledge: (result: BoardHistoryAcknowledgement) => void,
-  ) => void;
-  "board:mutation": (
-    request: { slateId: string; mutation: unknown },
-    acknowledge: (result: BoardMutationAcknowledgement) => void,
-  ) => void;
-  "board:preview": (preview: BoardPreview) => void;
-  "board:cursor": (cursor: { slateId: string; position: { x: number; y: number } | null }) => void;
-  "board:presence:update": (update: { slateId: string; status: SlatePresenceStatus }) => void;
-  "note:collaboration:join": (
-    request: { slateId: string; nodeId: string },
-    acknowledge: (result: {
-      ok: boolean;
-      state?: Uint8Array | null;
-      shouldSeed?: boolean;
-      waiting?: boolean;
-      message?: string;
-    }) => void,
-  ) => void;
-  "note:collaboration:leave": (request: { slateId: string; nodeId: string }) => void;
-  "note:collaboration:update": (
-    request: {
-      slateId: string;
-      nodeId: string;
-      update: Uint8Array;
-      content: string;
-    },
-    acknowledge: (result: { ok: boolean; message?: string }) => void,
-  ) => void;
-}
-
-interface BoardServerEvents {
-  "board:changed": (message: { slateId: string; refreshBoard?: boolean }) => void;
-  "board:mutation:applied": (message: {
-    slateId: string;
-    mutationId: string;
-    node?: unknown;
-    edge?: unknown | null;
-    deletedNodeId?: string;
-    deletedEdgeId?: string;
-  }) => void;
-  "board:preview": (preview: BoardPreview) => void;
-  "board:cursor": (cursor: {
-    slateId: string;
-    userId: string;
-    name: string;
-    position: { x: number; y: number } | null;
-  }) => void;
-  "board:presence": (presence: SlatePresence) => void;
-  "note:collaboration:update": (message: {
-    slateId: string;
-    nodeId: string;
-    update: Uint8Array;
-    content: string;
-  }) => void;
-  "note:collaboration:seed:released": (message: { slateId: string; nodeId: string }) => void;
-}
-
 interface BoardSocketData {
   userId: string | null;
   userName: string | null;
+  userColor: string | null;
   presenceStatus: SlatePresenceStatus;
   joinedSlateIds: string[];
   editorSlateIds: string[];
@@ -103,42 +45,10 @@ interface BoardSocketData {
   collaborationSeedReleaseRequestedNodeIds: string[];
 }
 
-type SlatePresenceStatus = "active" | "away";
-
-interface SlatePresence {
-  slateId: string;
-  users: Array<{ userId: string; name: string; status: SlatePresenceStatus }>;
-}
-
-const PresenceUpdateSchema = z.object({
-  slateId: z.string().min(1),
-  status: z.enum(["active", "away"]),
-});
-
-const BoardPreviewSchema = z
-  .object({
-    slateId: z.string(),
-    nodeId: z.string(),
-    position: PointSchema.optional(),
-    dimensions: DimensionsSchema.optional(),
-  })
-  .refine((preview) => preview.position || preview.dimensions);
-type BoardPreview = z.infer<typeof BoardPreviewSchema>;
-const BoardCursorSchema = z.object({ slateId: z.string(), position: PointSchema.nullable() });
 const COLLABORATION_SEED_LEASE_MS = 15_000;
 
-type BoardHistoryAcknowledgement =
-  | {
-      ok: true;
-      result: Awaited<ReturnType<typeof stepBoardHistory>> | { kind: "empty"; message: string };
-    }
-  | { ok: false; message: string };
-
-type BoardMutationAcknowledgement =
-  | { ok: true; result: Awaited<ReturnType<typeof applyBoardMutationOnSlate>> }
-  | { ok: false; status: number; message: string };
-
-let boardIo: Server<BoardClientEvents, BoardServerEvents, object, BoardSocketData> | null = null;
+let boardIo: Server<ClientToServerEvents, ServerToClientEvents, object, BoardSocketData> | null =
+  null;
 
 // Attach the board's live channel to the same HTTP server as the REST API.
 export async function attachBoardRealtime(httpServer: HttpServer) {
@@ -154,9 +64,12 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
     throw error;
   }
 
-  boardIo = new Server<BoardClientEvents, BoardServerEvents, object, BoardSocketData>(httpServer, {
-    cors: { origin: env.CORS_ORIGINS, credentials: true },
-  });
+  boardIo = new Server<ClientToServerEvents, ServerToClientEvents, object, BoardSocketData>(
+    httpServer,
+    {
+      cors: { origin: env.CORS_ORIGINS, credentials: true },
+    },
+  );
   boardIo.adapter(createAdapter(redisPublisher, redisSubscriber));
 
   // A valid login cookie identifies the collaborator; public boards still allow guest viewers.
@@ -171,6 +84,7 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
       const user = token ? await verifyAccessToken(decodeURIComponent(token)) : null;
       socket.data.userId = user?.id ?? null;
       socket.data.userName = user?.name ?? null;
+      socket.data.userColor = user?.color ?? null;
       socket.data.presenceStatus = "active";
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
@@ -184,17 +98,18 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
   });
 
   boardIo.on("connection", (socket) => {
-    socket.on("board:cursor", (input) => {
-      const cursor = BoardCursorSchema.safeParse(input);
+    socket.on(SOCKET_EVENTS.BOARD_CURSOR, (input) => {
+      const cursor = BoardCursorPayloadSchema.safeParse(input);
       if (!cursor.success || !socket.data.joinedSlateIds.includes(cursor.data.slateId)) return;
-      socket.to(boardRoom(cursor.data.slateId)).emit("board:cursor", {
+      socket.to(boardRoom(cursor.data.slateId)).emit(SOCKET_EVENTS.BOARD_CURSOR, {
         ...cursor.data,
         userId: socket.data.userId ?? socket.id,
         name: socket.data.userName ?? "Guest",
+        color: socket.data.userColor ?? "#54776e",
       });
     });
-    socket.on("board:presence:update", (input) => {
-      const update = PresenceUpdateSchema.safeParse(input);
+    socket.on(SOCKET_EVENTS.BOARD_PRESENCE_UPDATE, (input) => {
+      const update = BoardPresenceUpdateSchema.safeParse(input);
       if (!update.success || !socket.data.joinedSlateIds.includes(update.data.slateId)) return;
       if (socket.data.presenceStatus === update.data.status) return;
 
@@ -202,18 +117,27 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
       publishBoardPresence(update.data.slateId);
     });
 
-    socket.on("board:join", async (slateId, acknowledge) => {
+    socket.on(SOCKET_EVENTS.BOARD_JOIN, async (slateId, acknowledge) => {
       try {
+        const parsedSlateId = BoardJoinPayloadSchema.safeParse(slateId);
+        if (!parsedSlateId.success) {
+          acknowledge(ackFailure("INVALID_PAYLOAD", "Invalid board ID."));
+          return;
+        }
         const slate = await SlateModel.findById(slateId)
           .select("ownerId collaborators isPublic")
           .lean();
-        if (!slate) return acknowledge({ ok: false, message: "Board not found." });
+        if (!slate)
+          return acknowledge(ackFailure("NOT_FOUND", "Board not found.", { status: 404 }));
         const userId = socket.data.userId;
         const canView =
           (slate.isPublic ?? true) ||
           slate.ownerId === userId ||
           slate.collaborators.some((person) => person.userId === userId);
-        if (!canView) return acknowledge({ ok: false, message: "You cannot view this board." });
+        if (!canView)
+          return acknowledge(
+            ackFailure("FORBIDDEN", "You cannot view this board.", { status: 403 }),
+          );
 
         const canEdit = Boolean(
           slate.ownerId === userId ||
@@ -230,18 +154,19 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
           socket.data.editorSlateIds = [...socket.data.editorSlateIds, slateId];
         }
         await publishBoardPresence(slateId);
-        acknowledge({ ok: true });
+        acknowledge(ackSuccess(undefined));
       } catch {
-        acknowledge({ ok: false, message: "Could not join this board." });
+        acknowledge(ackFailure("UNAVAILABLE", "Could not join this board.", { retryable: true }));
       }
     });
 
-    socket.on("board:leave", (slateId) => {
+    socket.on(SOCKET_EVENTS.BOARD_LEAVE, (slateId) => {
       if (socket.data.joinedSlateIds.includes(slateId))
-        socket.to(boardRoom(slateId)).emit("board:cursor", {
+        socket.to(boardRoom(slateId)).emit(SOCKET_EVENTS.BOARD_CURSOR, {
           slateId,
           userId: socket.data.userId ?? socket.id,
           name: socket.data.userName ?? "Guest",
+          color: socket.data.userColor ?? "#54776e",
           position: null,
         });
       socket.leave(boardRoom(slateId));
@@ -252,33 +177,42 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
     });
 
     // Home cards watch the roster without making their viewer count as being in each slate.
-    socket.on("board:watch", async (slateId, acknowledge) => {
+    socket.on(SOCKET_EVENTS.BOARD_WATCH, async (slateId, acknowledge) => {
       try {
+        const parsedSlateId = BoardWatchPayloadSchema.safeParse(slateId);
+        if (!parsedSlateId.success) {
+          acknowledge(ackFailure("INVALID_PAYLOAD", "Invalid board ID."));
+          return;
+        }
         const slate = await SlateModel.findById(slateId)
           .select("ownerId collaborators isPublic")
           .lean();
-        if (!slate) return acknowledge({ ok: false, message: "Board not found." });
+        if (!slate)
+          return acknowledge(ackFailure("NOT_FOUND", "Board not found.", { status: 404 }));
         const userId = socket.data.userId;
         const canView =
           (slate.isPublic ?? true) ||
           slate.ownerId === userId ||
           slate.collaborators.some((person) => person.userId === userId);
-        if (!canView) return acknowledge({ ok: false, message: "You cannot view this board." });
+        if (!canView)
+          return acknowledge(
+            ackFailure("FORBIDDEN", "You cannot view this board.", { status: 403 }),
+          );
 
         await socket.join(presenceRoom(slateId));
         await publishBoardPresence(slateId);
-        acknowledge({ ok: true });
+        acknowledge(ackSuccess(undefined));
       } catch {
-        acknowledge({ ok: false, message: "Could not watch this board." });
+        acknowledge(ackFailure("UNAVAILABLE", "Could not watch this board.", { retryable: true }));
       }
     });
 
-    socket.on("board:unwatch", (slateId) => {
+    socket.on(SOCKET_EVENTS.BOARD_UNWATCH, (slateId) => {
       if (socket.data.joinedSlateIds.includes(slateId)) return;
       socket.leave(presenceRoom(slateId));
     });
 
-    socket.on("board:preview", (input) => {
+    socket.on(SOCKET_EVENTS.BOARD_PREVIEW, (input) => {
       const preview = BoardPreviewSchema.safeParse(input);
       if (
         !preview.success ||
@@ -286,29 +220,43 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
         !socket.data.editorSlateIds.includes(preview.data.slateId)
       )
         return;
-      socket.to(boardRoom(preview.data.slateId)).emit("board:preview", preview.data);
+      socket.to(boardRoom(preview.data.slateId)).emit(SOCKET_EVENTS.BOARD_PREVIEW, preview.data);
     });
 
-    socket.on("note:collaboration:join", async ({ slateId, nodeId }, acknowledge) => {
+    socket.on(SOCKET_EVENTS.NOTE_COLLABORATION_JOIN, async (input, acknowledge) => {
+      const parsed = NoteCollaborationJoinPayloadSchema.safeParse(input);
+      if (!parsed.success) {
+        acknowledge(ackFailure("INVALID_PAYLOAD", "Invalid shared note request."));
+        return;
+      }
+      const { slateId, nodeId } = parsed.data;
       try {
         if (!socket.data.joinedSlateIds.includes(slateId)) {
-          acknowledge({ ok: false, message: "Join this board before opening a shared note." });
+          acknowledge(
+            ackFailure("NOT_READY", "Join this board before opening a shared note.", {
+              retryable: true,
+            }),
+          );
           return;
         }
         if (!socket.data.editorSlateIds.includes(slateId)) {
-          acknowledge({ ok: false, message: "Editor access is required to open a shared note." });
+          acknowledge(
+            ackFailure("FORBIDDEN", "Editor access is required to open a shared note.", {
+              status: 403,
+            }),
+          );
           return;
         }
         const node = await CanvasNodeModel.findOne({ _id: nodeId, slateId })
           .select("collaborationState collaborationSeedOwner collaborationSeedAt")
           .lean();
         if (!node) {
-          acknowledge({ ok: false, message: "Note not found." });
+          acknowledge(ackFailure("NOT_FOUND", "Note not found.", { status: 404 }));
           return;
         }
         const existingState = await loadNoteCollaborationState(slateId, nodeId);
         if (existingState) {
-          acknowledge({ ok: true, state: existingState });
+          acknowledge(ackSuccess({ state: existingState }));
           return;
         }
         // Only one editor seeds legacy HTML into Yjs; other editors wait for that
@@ -336,7 +284,7 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
             const seedKey = `${slateId}:${nodeId}`;
             previousOwner.data.collaborationSeedNodeIds =
               previousOwner.data.collaborationSeedNodeIds.filter((id) => id !== seedKey);
-            previousOwner.emit("note:collaboration:seed:released", { slateId, nodeId });
+            previousOwner.emit(SOCKET_EVENTS.NOTE_COLLABORATION_SEED_RELEASED, { slateId, nodeId });
           }
         }
         const latestState = await loadNoteCollaborationState(slateId, nodeId);
@@ -347,25 +295,31 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
             `${slateId}:${nodeId}`,
           ];
         }
-        acknowledge({
-          ok: true,
-          state: latestState,
-          shouldSeed,
-          waiting: !latestState && !shouldSeed,
-        });
+        acknowledge(
+          ackSuccess({
+            state: latestState,
+            shouldSeed,
+            waiting: !latestState && !shouldSeed,
+          }),
+        );
       } catch {
-        acknowledge({ ok: false, message: "Could not open shared note." });
+        acknowledge(ackFailure("INTERNAL", "Could not open shared note.", { retryable: true }));
       }
     });
 
-    socket.on("note:collaboration:update", async (request, acknowledge) => {
-      const parsed = NoteCollaborationUpdateSchema.safeParse(request);
+    socket.on(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, async (request, acknowledge) => {
+      const parsed = NoteCollaborationUpdatePayloadSchema.safeParse(request);
+      if (!parsed.success) {
+        acknowledge(ackFailure("INVALID_PAYLOAD", "Invalid shared note update."));
+        return;
+      }
       if (
-        !parsed.success ||
         !socket.data.joinedSlateIds.includes(parsed.data.slateId) ||
         !socket.data.editorSlateIds.includes(parsed.data.slateId)
       ) {
-        acknowledge({ ok: false, message: "Editor access is required to sync this note." });
+        acknowledge(
+          ackFailure("FORBIDDEN", "Editor access is required to sync this note.", { status: 403 }),
+        );
         return;
       }
       const seedKey = `${parsed.data.slateId}:${parsed.data.nodeId}`;
@@ -441,7 +395,9 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
               },
               "Shared note update is waiting for its initializer",
             );
-            acknowledge({ ok: false, message: "This note is still being initialized." });
+            acknowledge(
+              ackFailure("NOT_READY", "This note is still being initialized.", { retryable: true }),
+            );
             return;
           }
         }
@@ -458,18 +414,20 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
         );
         // Broadcast only after MongoDB accepts the CRDT update, so collaborators
         // never observe a change that the server has not durably merged.
-        socket.to(boardRoom(parsed.data.slateId)).emit("note:collaboration:update", {
+        socket.to(boardRoom(parsed.data.slateId)).emit(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, {
           ...parsed.data,
           update: new Uint8Array(mergedState),
         });
-        acknowledge({ ok: true });
+        acknowledge(ackSuccess(undefined));
       } catch (error) {
         logger.error(
           { err: error, slateId: parsed.data.slateId, nodeId: parsed.data.nodeId },
           "Could not persist shared note update",
         );
         // The next reconnect sends the local Yjs state again; updates are idempotent.
-        acknowledge({ ok: false, message: "Could not sync this note yet." });
+        acknowledge(
+          ackFailure("UNAVAILABLE", "Could not sync this note yet.", { retryable: true }),
+        );
       } finally {
         socket.data.collaborationPendingNodeIds = socket.data.collaborationPendingNodeIds.filter(
           (id) => id !== seedKey,
@@ -487,16 +445,21 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
             { $set: { collaborationSeedOwner: null, collaborationSeedAt: null } },
           );
           if (result.modifiedCount) {
-            boardIo?.to(boardRoom(parsed.data.slateId)).emit("note:collaboration:seed:released", {
-              slateId: parsed.data.slateId,
-              nodeId: parsed.data.nodeId,
-            });
+            boardIo
+              ?.to(boardRoom(parsed.data.slateId))
+              .emit(SOCKET_EVENTS.NOTE_COLLABORATION_SEED_RELEASED, {
+                slateId: parsed.data.slateId,
+                nodeId: parsed.data.nodeId,
+              });
           }
         }
       }
     });
 
-    socket.on("note:collaboration:leave", async ({ slateId, nodeId }) => {
+    socket.on(SOCKET_EVENTS.NOTE_COLLABORATION_LEAVE, async (input) => {
+      const parsed = NoteCollaborationLeavePayloadSchema.safeParse(input);
+      if (!parsed.success) return;
+      const { slateId, nodeId } = parsed.data;
       const key = `${slateId}:${nodeId}`;
       if (!socket.data.collaborationSeedNodeIds.includes(key)) return;
       if (socket.data.collaborationPendingNodeIds.includes(key)) {
@@ -521,40 +484,46 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
         { $set: { collaborationSeedOwner: null, collaborationSeedAt: null } },
       );
       if (result.modifiedCount) {
-        boardIo?.to(boardRoom(slateId)).emit("note:collaboration:seed:released", {
+        boardIo?.to(boardRoom(slateId)).emit(SOCKET_EVENTS.NOTE_COLLABORATION_SEED_RELEASED, {
           slateId,
           nodeId,
         });
       }
     });
 
-    socket.on("board:mutation", async (request, acknowledge) => {
+    socket.on(SOCKET_EVENTS.BOARD_MUTATION, async (request, acknowledge) => {
       try {
+        const parsed = BoardMutationRequestSchema.safeParse(request);
+        if (!parsed.success) {
+          acknowledge(ackFailure("INVALID_PAYLOAD", "Invalid board mutation."));
+          return;
+        }
         // Only clients already in this board room may save through its live connection.
-        if (!socket.data.joinedSlateIds.includes(request.slateId)) {
-          acknowledge({
-            ok: false,
-            status: 503,
-            message: "The board connection is still joining.",
-          });
+        if (!socket.data.joinedSlateIds.includes(parsed.data.slateId)) {
+          acknowledge(
+            ackFailure("NOT_READY", "The board connection is still joining.", {
+              status: 503,
+              retryable: true,
+            }),
+          );
           return;
         }
         const userId = socket.data.userId;
         const userName = socket.data.userName;
-        if (!userId || !userName || !socket.data.editorSlateIds.includes(request.slateId)) {
-          acknowledge({
-            ok: false,
-            status: 403,
-            message: "Editor permissions are required to save changes.",
-          });
+        if (!userId || !userName || !socket.data.editorSlateIds.includes(parsed.data.slateId)) {
+          acknowledge(
+            ackFailure("FORBIDDEN", "Editor permissions are required to save changes.", {
+              status: 403,
+            }),
+          );
           return;
         }
-        const mutation = BoardMutationSchema.parse(request.mutation);
-        const result = await applyBoardMutationOnSlate(request.slateId, mutation, {
+        const mutation = parsed.data.mutation;
+        const result = await applyBoardMutationOnSlate(parsed.data.slateId, mutation, {
           id: userId,
           name: userName,
         });
-        acknowledge({ ok: true, result });
+        acknowledge(ackSuccess(result));
       } catch (error) {
         const status =
           typeof error === "object" &&
@@ -565,24 +534,48 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
             : typeof error === "object" && error !== null && "issues" in error
               ? 400
               : 500;
-        acknowledge({
-          ok: false,
-          status,
-          message: error instanceof Error ? error.message : "Could not save this board change.",
-        });
+        const code =
+          status === 400
+            ? "INVALID_PAYLOAD"
+            : status === 403
+              ? "FORBIDDEN"
+              : status === 404
+                ? "NOT_FOUND"
+                : status === 409
+                  ? "CONFLICT"
+                  : "INTERNAL";
+        acknowledge(
+          ackFailure(
+            code,
+            error instanceof Error ? error.message : "Could not save this board change.",
+            { status, retryable: status >= 500 },
+          ),
+        );
       }
     });
 
-    socket.on("board:history:step", async ({ slateId, direction }, acknowledge) => {
+    socket.on(SOCKET_EVENTS.BOARD_HISTORY_STEP, async (request, acknowledge) => {
+      const parsed = BoardHistoryStepPayloadSchema.safeParse(request);
+      if (!parsed.success) {
+        acknowledge(ackFailure("INVALID_PAYLOAD", "Invalid board history request."));
+        return;
+      }
+      const { slateId, direction } = parsed.data;
       try {
         if (!socket.data.joinedSlateIds.includes(slateId)) {
-          acknowledge({ ok: false, message: "Join this board before changing its history." });
+          acknowledge(
+            ackFailure("NOT_READY", "Join this board before changing its history.", {
+              retryable: true,
+            }),
+          );
           return;
         }
         const userId = socket.data.userId;
         const userName = socket.data.userName;
         if (!userId || !userName) {
-          acknowledge({ ok: false, message: "Sign in to change board history." });
+          acknowledge(
+            ackFailure("UNAUTHENTICATED", "Sign in to change board history.", { status: 401 }),
+          );
           return;
         }
         const slate = await SlateModel.findById(slateId).select("ownerId collaborators").lean();
@@ -594,30 +587,35 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
               )),
         );
         if (!canEdit) {
-          acknowledge({ ok: false, message: "Editor permissions are required to change history." });
+          acknowledge(
+            ackFailure("FORBIDDEN", "Editor permissions are required to change history.", {
+              status: 403,
+            }),
+          );
           return;
         }
         const result = await stepBoardHistory(slateId, direction, { id: userId, name: userName });
         if (result) await publishBoardChanged(slateId);
-        acknowledge({
-          ok: true,
-          result: result ?? { kind: "empty", message: `Nothing to ${direction}.` },
-        });
+        acknowledge(ackSuccess(result ?? { kind: "empty", message: `Nothing to ${direction}.` }));
       } catch (error) {
-        acknowledge({
-          ok: false,
-          message: error instanceof Error ? error.message : "Could not change board history.",
-        });
+        acknowledge(
+          ackFailure(
+            "INTERNAL",
+            error instanceof Error ? error.message : "Could not change board history.",
+            { retryable: true },
+          ),
+        );
       }
     });
 
     socket.on("disconnect", async () => {
       const joinedSlateIds = [...socket.data.joinedSlateIds];
       for (const slateId of joinedSlateIds)
-        socket.to(boardRoom(slateId)).emit("board:cursor", {
+        socket.to(boardRoom(slateId)).emit(SOCKET_EVENTS.BOARD_CURSOR, {
           slateId,
           userId: socket.data.userId ?? socket.id,
           name: socket.data.userName ?? "Guest",
+          color: socket.data.userColor ?? "#54776e",
           position: null,
         });
       socket.data.joinedSlateIds = [];
@@ -640,10 +638,12 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
       );
       for (const releasedSeed of releasedSeeds) {
         if (releasedSeed) {
-          boardIo?.to(boardRoom(releasedSeed.slateId)).emit("note:collaboration:seed:released", {
-            slateId: releasedSeed.slateId,
-            nodeId: releasedSeed.nodeId,
-          });
+          boardIo
+            ?.to(boardRoom(releasedSeed.slateId))
+            .emit(SOCKET_EVENTS.NOTE_COLLABORATION_SEED_RELEASED, {
+              slateId: releasedSeed.slateId,
+              nodeId: releasedSeed.nodeId,
+            });
         }
       }
       socket.data.collaborationSeedNodeIds = [];
@@ -677,34 +677,22 @@ async function connectRedis(client: ReturnType<typeof createClient>) {
   }
 }
 
-const NoteCollaborationUpdateSchema = z.object({
-  slateId: z.string().min(1),
-  nodeId: z.string().regex(/^[a-f\d]{24}$/i),
-  update: z.instanceof(Uint8Array),
-  content: z.string().max(MAX_NOTE_CONTENT_LENGTH),
-});
-
 // Save the board's activity time before notifying clients so lists sort by actual board work.
 export async function publishBoardChanged(slateId: string) {
   await SlateModel.updateOne({ _id: slateId }, { $set: { updatedAt: new Date() } });
-  boardIo?.to(presenceRoom(slateId)).emit("board:changed", { slateId });
+  boardIo?.to(presenceRoom(slateId)).emit(SOCKET_EVENTS.BOARD_CHANGED, { slateId });
 }
 
-export async function publishBoardMutation(
-  slateId: string,
-  mutation: {
-    mutationId: string;
-    node?: unknown;
-    edge?: unknown | null;
-    deletedNodeId?: string;
-    deletedEdgeId?: string;
-  },
-) {
+export async function publishBoardMutation(slateId: string, mutation: BoardMutationResult) {
   await SlateModel.updateOne({ _id: slateId }, { $set: { updatedAt: new Date() } });
   // Send the changed note or line itself, so open boards update without a full reload.
-  boardIo?.to(boardRoom(slateId)).emit("board:mutation:applied", { slateId, ...mutation });
+  boardIo
+    ?.to(boardRoom(slateId))
+    .emit(SOCKET_EVENTS.BOARD_MUTATION_APPLIED, { slateId, ...mutation });
   // Still refresh board lists and activity, but do not make every open board fetch a snapshot.
-  boardIo?.to(presenceRoom(slateId)).emit("board:changed", { slateId, refreshBoard: false });
+  boardIo
+    ?.to(presenceRoom(slateId))
+    .emit(SOCKET_EVENTS.BOARD_CHANGED, { slateId, refreshBoard: false });
 }
 
 export async function syncCollaboratorEditorAccess(
@@ -746,7 +734,7 @@ async function publishBoardPresence(slateId: string) {
     // Public board visitors only receive names when they are signed in.
     const watchers = await boardIo.in(presenceRoom(slateId)).fetchSockets();
     for (const socket of watchers) {
-      if (socket.data.userId) socket.emit("board:presence", presence);
+      if (socket.data.userId) socket.emit(SOCKET_EVENTS.BOARD_PRESENCE, presence);
     }
   } catch (error) {
     // Redis can disconnect while sockets are closing; presence is best effort

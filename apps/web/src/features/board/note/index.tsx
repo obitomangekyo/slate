@@ -31,7 +31,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/board/note-content";
 import { useBoardStore } from "#/features/board/useBoardStore";
-import { boardSocket } from "#/lib/board-socket";
+import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
 
 const RichTextEditor = lazy(() =>
   import("#/features/board/note/rich-text-editor").then((module) => ({
@@ -152,7 +152,11 @@ const NoteCard = memo(function NoteCard({
       if (!force && now - lastPreviewAt.current < 80) return;
       lastPreviewAt.current = now;
       if (boardSocket.connected) {
-        boardSocket.emit("board:preview", { slateId: node.slateId, nodeId: node.id, ...changes });
+        boardSocket.emit(SOCKET_EVENTS.BOARD_PREVIEW, {
+          slateId: node.slateId,
+          nodeId: node.id,
+          ...changes,
+        });
       }
     },
     [node.id, node.slateId],
