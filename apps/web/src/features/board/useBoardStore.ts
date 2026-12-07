@@ -35,14 +35,18 @@ interface BoardState {
   hasQueuedChanges: boolean;
 
   // Snapshot buffer for optimistic rollbacks when WebSockets/API fail
-  pendingSnapshots: Record<string, CanvasNode>;
+  pendingSnapshots: Record<string, CanvasNode | null>;
+  pendingEdgeSnapshots: Record<string, CanvasEdge | null>;
 
   // Actions
   hydrateBoard: (slateId: string, nodes: CanvasNode[], edges: CanvasEdge[]) => void;
-  mergeRemoteNodes: (nodes: CanvasNode[]) => void;
-  mergeRemoteEdges: (edges: CanvasEdge[]) => void;
+  mergeRemoteNodes: (nodes: CanvasNode[], completeSnapshot?: boolean) => void;
+  mergeRemoteEdges: (edges: CanvasEdge[], completeSnapshot?: boolean) => void;
   applyRemoteEdgeMutation: (edgeId: string, edge: CanvasEdge | null) => void;
   acknowledgeRemoteEdgeMutation: (edgeId: string) => void;
+  setPendingEdgeSnapshot: (edgeId: string, edge: CanvasEdge | null) => void;
+  clearPendingEdgeSnapshot: (edgeId: string) => void;
+  rollbackEdge: (edgeId: string) => void;
   acknowledgeRemoteDeletion: (nodeId: string) => void;
   removeRemoteNode: (nodeId: string) => void;
   applyRemotePreview: (
@@ -77,6 +81,8 @@ interface BoardState {
   setNodeServerVersion: (nodeId: string, version: number, updatedAt: string) => void;
   markNodeSaved: (nodeId: string) => void;
   markNodeDeletedOnServer: (nodeId: string) => void;
+  setPendingNodeSnapshot: (nodeId: string, node: CanvasNode | null) => void;
+  rollbackNode: (nodeId: string) => void;
   deleteNode: (nodeId: string) => void;
 }
 
@@ -102,6 +108,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   pendingSyncOperations: 0,
   hasQueuedChanges: false,
   pendingSnapshots: {},
+  pendingEdgeSnapshots: {},
 
   hydrateBoard: (slateId, nodesList, edgesList) => {
     const nodes: Record<string, CanvasNode> = {};
@@ -135,20 +142,30 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       pendingSyncOperations: 0,
       hasQueuedChanges: false,
       pendingSnapshots: {},
+      pendingEdgeSnapshots: {},
     });
   },
 
   setActiveTool: (tool) =>
     set({ activeTool: tool, editingNodeId: null, pendingEdgeSourceId: null }),
 
-  mergeRemoteEdges: (edgesList) => {
+  mergeRemoteEdges: (edgesList, completeSnapshot = false) => {
     const edges: Record<string, CanvasEdge> = {};
     for (const edge of edgesList) edges[edge.id] = edge;
-    set((state) => ({
-      edges,
-      selectedEdgeId:
-        state.selectedEdgeId && edges[state.selectedEdgeId] ? state.selectedEdgeId : null,
-    }));
+    set((state) => {
+      const mergedEdges = completeSnapshot ? { ...edges } : { ...state.edges, ...edges };
+      if (completeSnapshot) {
+        for (const edgeId of Object.keys(state.pendingEdgeSnapshots)) {
+          if (state.edges[edgeId]) mergedEdges[edgeId] = state.edges[edgeId];
+          else delete mergedEdges[edgeId];
+        }
+      }
+      return {
+        edges: mergedEdges,
+        selectedEdgeId:
+          state.selectedEdgeId && mergedEdges[state.selectedEdgeId] ? state.selectedEdgeId : null,
+      };
+    });
   },
 
   applyRemoteEdgeMutation: (edgeId, edge) =>
@@ -156,8 +173,11 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       const edges = { ...state.edges };
       if (edge) edges[edgeId] = edge;
       else delete edges[edgeId];
+      const pendingEdgeSnapshots = { ...state.pendingEdgeSnapshots };
+      if (edgeId in pendingEdgeSnapshots) pendingEdgeSnapshots[edgeId] = edge;
       return {
         edges,
+        pendingEdgeSnapshots,
         selectedEdgeId: state.selectedEdgeId === edgeId && !edge ? null : state.selectedEdgeId,
         remoteEdgeChangeIds: new Set([...state.remoteEdgeChangeIds, edgeId]),
       };
@@ -166,16 +186,49 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     set((state) => ({
       remoteEdgeChangeIds: new Set([...state.remoteEdgeChangeIds].filter((id) => id !== edgeId)),
     })),
+  setPendingEdgeSnapshot: (edgeId, edge) =>
+    set((state) => ({
+      pendingEdgeSnapshots: { ...state.pendingEdgeSnapshots, [edgeId]: edge },
+    })),
+  rollbackEdge: (edgeId) =>
+    set((state) => {
+      if (!(edgeId in state.pendingEdgeSnapshots)) return state;
+      const edges = { ...state.edges };
+      const snapshot = state.pendingEdgeSnapshots[edgeId];
+      if (snapshot) edges[edgeId] = snapshot;
+      else delete edges[edgeId];
+      const pendingEdgeSnapshots = { ...state.pendingEdgeSnapshots };
+      delete pendingEdgeSnapshots[edgeId];
+      return {
+        edges,
+        pendingEdgeSnapshots,
+        remoteEdgeChangeIds: new Set([...state.remoteEdgeChangeIds, edgeId]),
+        selectedEdgeId: state.selectedEdgeId === edgeId && !snapshot ? null : state.selectedEdgeId,
+      };
+    }),
+  clearPendingEdgeSnapshot: (edgeId) =>
+    set((state) => {
+      const pendingEdgeSnapshots = { ...state.pendingEdgeSnapshots };
+      delete pendingEdgeSnapshots[edgeId];
+      return { pendingEdgeSnapshots };
+    }),
 
-  mergeRemoteNodes: (incomingNodes) =>
+  mergeRemoteNodes: (incomingNodes, completeSnapshot = false) =>
     set((state) => {
       let changed = false;
       const nodes = { ...state.nodes };
       const remoteIds = new Set(incomingNodes.map((node) => node.id));
       const remoteDeletedNodeIds = new Set(state.remoteDeletedNodeIds);
       const persistedNodeIds = new Set(state.persistedNodeIds);
+      const pendingSnapshots = { ...state.pendingSnapshots };
       for (const id of Object.keys(nodes)) {
-        if (!remoteIds.has(id) && persistedNodeIds.has(id) && !state.unsavedNodeIds.has(id)) {
+        if (
+          completeSnapshot &&
+          !remoteIds.has(id) &&
+          persistedNodeIds.has(id) &&
+          !state.unsavedNodeIds.has(id) &&
+          !(id in state.pendingSnapshots)
+        ) {
           delete nodes[id];
           persistedNodeIds.delete(id);
           remoteDeletedNodeIds.add(id);
@@ -192,6 +245,12 @@ export const useBoardStore = create<BoardState>((set, get) => ({
             ...remoteNode,
             content: sanitizeNoteContent(remoteNode.content),
           };
+          if (remoteNode.id in pendingSnapshots) {
+            pendingSnapshots[remoteNode.id] = {
+              ...remoteNode,
+              content: sanitizeNoteContent(remoteNode.content),
+            };
+          }
           changed = true;
           remoteDeletedNodeIds.delete(remoteNode.id);
         }
@@ -201,6 +260,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
             nodes,
             remoteDeletedNodeIds,
             persistedNodeIds,
+            pendingSnapshots,
             pendingEdgeSourceId:
               state.pendingEdgeSourceId && nodes[state.pendingEdgeSourceId]
                 ? state.pendingEdgeSourceId
@@ -458,12 +518,46 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     set((state) => ({
       unsavedNodeIds: new Set([...state.unsavedNodeIds].filter((id) => id !== nodeId)),
       persistedNodeIds: new Set([...state.persistedNodeIds, nodeId]),
+      pendingSnapshots: Object.fromEntries(
+        Object.entries(state.pendingSnapshots).filter(([id]) => id !== nodeId),
+      ),
     })),
 
   markNodeDeletedOnServer: (nodeId) =>
     set((state) => ({
       persistedNodeIds: new Set([...state.persistedNodeIds].filter((id) => id !== nodeId)),
+      pendingSnapshots: Object.fromEntries(
+        Object.entries(state.pendingSnapshots).filter(([id]) => id !== nodeId),
+      ),
     })),
+  setPendingNodeSnapshot: (nodeId, node) =>
+    set((state) => ({
+      pendingSnapshots: { ...state.pendingSnapshots, [nodeId]: node },
+    })),
+  rollbackNode: (nodeId) =>
+    set((state) => {
+      if (!(nodeId in state.pendingSnapshots)) return state;
+      const nodes = { ...state.nodes };
+      const snapshot = state.pendingSnapshots[nodeId];
+      if (snapshot) nodes[nodeId] = snapshot;
+      else delete nodes[nodeId];
+      const pendingSnapshots = { ...state.pendingSnapshots };
+      delete pendingSnapshots[nodeId];
+      const unsavedNodeIds = new Set(state.unsavedNodeIds);
+      unsavedNodeIds.delete(nodeId);
+      const remoteDeletedNodeIds = new Set(state.remoteDeletedNodeIds);
+      if (snapshot) remoteDeletedNodeIds.delete(nodeId);
+      else remoteDeletedNodeIds.add(nodeId);
+      return {
+        nodes,
+        pendingSnapshots,
+        unsavedNodeIds,
+        remoteDeletedNodeIds,
+        persistedNodeIds: snapshot
+          ? new Set([...state.persistedNodeIds, nodeId])
+          : new Set([...state.persistedNodeIds].filter((id) => id !== nodeId)),
+      };
+    }),
 
   deleteNode: (nodeId) =>
     set((state) => {

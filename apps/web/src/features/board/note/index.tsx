@@ -1,7 +1,7 @@
 import { type CanvasNode, MIN_NOTE_DIMENSIONS, NODE_TONES, type NodeTone } from "@slate/shared";
 import { cn } from "cn";
 import parse from "html-react-parser";
-import { DotsGrid3x3, Link, Minus, Plus, Trash } from "iconoir-react";
+import { DotsGrid3x3, Link, Minus, Plus, Text, Trash } from "iconoir-react";
 import {
   type ComponentProps,
   type KeyboardEvent,
@@ -20,6 +20,13 @@ import {
 } from "react";
 import { Button } from "#/components/ui/button";
 import { ButtonGroup } from "#/components/ui/button-group";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "#/components/ui/empty";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/board/note-content";
@@ -526,7 +533,17 @@ const NoteCard = memo(function NoteCard({
       ) : (
         <div className="text-ink pointer-events-none z-10 col-start-1 row-start-1 p-3.5 text-sm/relaxed">
           {isContentEmpty ? (
-            <span className="text-muted">Double-click to write...</span>
+            <Empty className="pointer-events-none col-start-1 row-start-1 min-h-0 gap-2 border-0 bg-transparent px-3 py-2">
+              <EmptyHeader className="gap-1.5">
+                <EmptyMedia variant="icon" className="mb-0 size-8">
+                  <Text aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle className="text-sm">A fresh thought</EmptyTitle>
+                <EmptyDescription className="text-xs">
+                  Double-click to add your idea.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : (
             <SanitizedNoteContent content={sanitizedContent} />
           )}

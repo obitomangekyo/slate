@@ -5,6 +5,8 @@ import {
   MAX_NOTE_CONTENT_LENGTH,
   PointSchema,
 } from "@slate/shared";
+import { createAdapter } from "@socket.io/redis-adapter";
+import { createClient } from "redis";
 import { Server } from "socket.io";
 import { z } from "zod";
 import { env } from "#/env";
@@ -17,6 +19,7 @@ import {
   applyNoteCollaborationUpdate,
   loadNoteCollaborationState,
 } from "#/services/noteCollaboration";
+import { logger } from "#/utils/logger";
 
 interface BoardClientEvents {
   "board:join": (
@@ -96,6 +99,8 @@ interface BoardSocketData {
   joinedSlateIds: string[];
   editorSlateIds: string[];
   collaborationSeedNodeIds: string[];
+  collaborationPendingNodeIds: string[];
+  collaborationSeedReleaseRequestedNodeIds: string[];
 }
 
 type SlatePresenceStatus = "active" | "away";
@@ -136,10 +141,23 @@ type BoardMutationAcknowledgement =
 let boardIo: Server<BoardClientEvents, BoardServerEvents, object, BoardSocketData> | null = null;
 
 // Attach the board's live channel to the same HTTP server as the REST API.
-export function attachBoardRealtime(httpServer: HttpServer) {
+export async function attachBoardRealtime(httpServer: HttpServer) {
+  const redisPublisher = createClient({ url: env.REDIS_URL });
+  const redisSubscriber = redisPublisher.duplicate();
+  redisPublisher.on("error", (error) => logger.error({ err: error }, "Redis publisher error"));
+  redisSubscriber.on("error", (error) => logger.error({ err: error }, "Redis subscriber error"));
+  try {
+    await Promise.all([connectRedis(redisPublisher), connectRedis(redisSubscriber)]);
+  } catch (error) {
+    redisPublisher.destroy();
+    redisSubscriber.destroy();
+    throw error;
+  }
+
   boardIo = new Server<BoardClientEvents, BoardServerEvents, object, BoardSocketData>(httpServer, {
     cors: { origin: env.CORS_ORIGINS, credentials: true },
   });
+  boardIo.adapter(createAdapter(redisPublisher, redisSubscriber));
 
   // A valid login cookie identifies the collaborator; public boards still allow guest viewers.
   boardIo.use(async (socket, next) => {
@@ -157,6 +175,8 @@ export function attachBoardRealtime(httpServer: HttpServer) {
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
       socket.data.collaborationSeedNodeIds = [];
+      socket.data.collaborationPendingNodeIds = [];
+      socket.data.collaborationSeedReleaseRequestedNodeIds = [];
       next();
     } catch (error) {
       next(error instanceof Error ? error : new Error("Socket authentication failed."));
@@ -349,9 +369,82 @@ export function attachBoardRealtime(httpServer: HttpServer) {
         return;
       }
       const seedKey = `${parsed.data.slateId}:${parsed.data.nodeId}`;
+      // The note editor can blur while Mongo is still applying this update.
+      // Keep its seed lease until the update handler has finished so a concurrent
+      // leave cannot make this same socket look like a non-seeder mid-request.
+      socket.data.collaborationPendingNodeIds = [
+        ...socket.data.collaborationPendingNodeIds,
+        seedKey,
+      ];
       try {
-        const nodeState = await loadNoteCollaborationState(parsed.data.slateId, parsed.data.nodeId);
-        if (!nodeState && !socket.data.collaborationSeedNodeIds.includes(seedKey)) return;
+        let nodeState = await loadNoteCollaborationState(parsed.data.slateId, parsed.data.nodeId);
+        let ownsSeedLease = socket.data.collaborationSeedNodeIds.includes(seedKey);
+        if (!nodeState && !ownsSeedLease) {
+          // The initial join can be interrupted before its seed lease reaches the
+          // update handler. Updates carry a full Yjs state, so atomically claim an
+          // empty or expired lease here and recover instead of rejecting every
+          // subsequent edit forever.
+          const staleBefore = new Date(Date.now() - COLLABORATION_SEED_LEASE_MS);
+          const claim = await CanvasNodeModel.findOneAndUpdate(
+            {
+              _id: parsed.data.nodeId,
+              slateId: parsed.data.slateId,
+              collaborationState: null,
+              $or: [
+                { collaborationSeedOwner: null },
+                { collaborationSeedAt: { $lt: staleBefore } },
+                { collaborationSeedAt: null },
+              ],
+            },
+            {
+              $set: { collaborationSeedOwner: socket.id, collaborationSeedAt: new Date() },
+            },
+            { returnDocument: "after" },
+          )
+            .select("_id")
+            .lean();
+          if (claim) {
+            socket.data.collaborationSeedNodeIds = [
+              ...socket.data.collaborationSeedNodeIds,
+              seedKey,
+            ];
+            ownsSeedLease = true;
+          } else {
+            // Another initializer may have committed while the lease claim was
+            // racing. Read again before asking this client to retry.
+            nodeState = await loadNoteCollaborationState(parsed.data.slateId, parsed.data.nodeId);
+            if (!nodeState) {
+              const node = await CanvasNodeModel.findOne({
+                _id: parsed.data.nodeId,
+                slateId: parsed.data.slateId,
+              })
+                .select("collaborationSeedOwner")
+                .lean();
+              ownsSeedLease = node?.collaborationSeedOwner === socket.id;
+              if (ownsSeedLease) {
+                socket.data.collaborationSeedNodeIds = [
+                  ...socket.data.collaborationSeedNodeIds,
+                  seedKey,
+                ];
+              }
+            }
+          }
+          if (!nodeState && !ownsSeedLease) {
+            // Always acknowledge Socket.IO requests. Returning without an ack
+            // leaves the client stuck until its timeout.
+            logger.warn(
+              {
+                slateId: parsed.data.slateId,
+                nodeId: parsed.data.nodeId,
+                socketId: socket.id,
+                seedOwner: socket.data.collaborationSeedNodeIds.includes(seedKey),
+              },
+              "Shared note update is waiting for its initializer",
+            );
+            acknowledge({ ok: false, message: "This note is still being initialized." });
+            return;
+          }
+        }
         const mergedState = await applyNoteCollaborationUpdate({
           ...parsed.data,
           actorId: socket.data.userId ?? "",
@@ -370,15 +463,51 @@ export function attachBoardRealtime(httpServer: HttpServer) {
           update: new Uint8Array(mergedState),
         });
         acknowledge({ ok: true });
-      } catch {
+      } catch (error) {
+        logger.error(
+          { err: error, slateId: parsed.data.slateId, nodeId: parsed.data.nodeId },
+          "Could not persist shared note update",
+        );
         // The next reconnect sends the local Yjs state again; updates are idempotent.
         acknowledge({ ok: false, message: "Could not sync this note yet." });
+      } finally {
+        socket.data.collaborationPendingNodeIds = socket.data.collaborationPendingNodeIds.filter(
+          (id) => id !== seedKey,
+        );
+        if (socket.data.collaborationSeedReleaseRequestedNodeIds.includes(seedKey)) {
+          socket.data.collaborationSeedReleaseRequestedNodeIds =
+            socket.data.collaborationSeedReleaseRequestedNodeIds.filter((id) => id !== seedKey);
+          const result = await CanvasNodeModel.updateOne(
+            {
+              _id: parsed.data.nodeId,
+              slateId: parsed.data.slateId,
+              collaborationState: null,
+              collaborationSeedOwner: socket.id,
+            },
+            { $set: { collaborationSeedOwner: null, collaborationSeedAt: null } },
+          );
+          if (result.modifiedCount) {
+            boardIo?.to(boardRoom(parsed.data.slateId)).emit("note:collaboration:seed:released", {
+              slateId: parsed.data.slateId,
+              nodeId: parsed.data.nodeId,
+            });
+          }
+        }
       }
     });
 
     socket.on("note:collaboration:leave", async ({ slateId, nodeId }) => {
       const key = `${slateId}:${nodeId}`;
       if (!socket.data.collaborationSeedNodeIds.includes(key)) return;
+      if (socket.data.collaborationPendingNodeIds.includes(key)) {
+        if (!socket.data.collaborationSeedReleaseRequestedNodeIds.includes(key)) {
+          socket.data.collaborationSeedReleaseRequestedNodeIds = [
+            ...socket.data.collaborationSeedReleaseRequestedNodeIds,
+            key,
+          ];
+        }
+        return;
+      }
       socket.data.collaborationSeedNodeIds = socket.data.collaborationSeedNodeIds.filter(
         (id) => id !== key,
       );
@@ -522,7 +651,30 @@ export function attachBoardRealtime(httpServer: HttpServer) {
     });
   });
 
-  return boardIo;
+  const io = boardIo;
+  return {
+    close(callback: (error?: Error) => void) {
+      io.close((error) => {
+        Promise.allSettled([redisPublisher.quit(), redisSubscriber.quit()]).then(() =>
+          callback(error),
+        );
+      });
+    },
+  };
+}
+
+async function connectRedis(client: ReturnType<typeof createClient>) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      client.connect(),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Redis connection timed out.")), 5_000);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
 }
 
 const NoteCollaborationUpdateSchema = z.object({
@@ -572,28 +724,34 @@ export async function syncCollaboratorEditorAccess(
 
 async function publishBoardPresence(slateId: string) {
   if (!boardIo) return;
-  const sockets = await boardIo.in(boardRoom(slateId)).fetchSockets();
-  const usersById = new Map<
-    string,
-    { userId: string; name: string; status: SlatePresenceStatus }
-  >();
-  for (const socket of sockets) {
-    if (socket.data.userId && socket.data.userName) {
-      const current = usersById.get(socket.data.userId);
-      if (!current || (current.status === "away" && socket.data.presenceStatus === "active")) {
-        usersById.set(socket.data.userId, {
-          userId: socket.data.userId,
-          name: socket.data.userName,
-          status: socket.data.presenceStatus,
-        });
+  try {
+    const sockets = await boardIo.in(boardRoom(slateId)).fetchSockets();
+    const usersById = new Map<
+      string,
+      { userId: string; name: string; status: SlatePresenceStatus }
+    >();
+    for (const socket of sockets) {
+      if (socket.data.userId && socket.data.userName) {
+        const current = usersById.get(socket.data.userId);
+        if (!current || (current.status === "away" && socket.data.presenceStatus === "active")) {
+          usersById.set(socket.data.userId, {
+            userId: socket.data.userId,
+            name: socket.data.userName,
+            status: socket.data.presenceStatus,
+          });
+        }
       }
     }
-  }
-  const presence = { slateId, users: [...usersById.values()] };
-  // Public board visitors only receive names when they are signed in.
-  const watchers = await boardIo.in(presenceRoom(slateId)).fetchSockets();
-  for (const socket of watchers) {
-    if (socket.data.userId) socket.emit("board:presence", presence);
+    const presence = { slateId, users: [...usersById.values()] };
+    // Public board visitors only receive names when they are signed in.
+    const watchers = await boardIo.in(presenceRoom(slateId)).fetchSockets();
+    for (const socket of watchers) {
+      if (socket.data.userId) socket.emit("board:presence", presence);
+    }
+  } catch (error) {
+    // Redis can disconnect while sockets are closing; presence is best effort
+    // and must not crash the API during graceful shutdown or reconnect.
+    logger.warn({ err: error, slateId }, "Could not publish board presence");
   }
 }
 

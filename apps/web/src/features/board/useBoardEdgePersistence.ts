@@ -1,3 +1,4 @@
+import type { CanvasEdge } from "@slate/shared";
 import { useCallback, useEffect, useRef } from "react";
 import { toastManager } from "#/components/ui/toast";
 import { useBoardStore } from "#/features/board/useBoardStore";
@@ -14,14 +15,31 @@ export function useBoardEdgePersistence(slateId: string, actorId: string | null,
     if (!canEdit || !actorId) return;
     let previous = { ...useBoardStore.getState().edges };
     let pendingSaves = 0;
-    const persist = (change: Parameters<typeof sendBoardEdgeChange>[0]) => {
+    const persist = (
+      change: Parameters<typeof sendBoardEdgeChange>[0],
+      snapshot: CanvasEdge | null,
+    ) => {
+      const store = useBoardStore.getState();
+      if (!(change.edgeId in store.pendingEdgeSnapshots)) {
+        store.setPendingEdgeSnapshot(change.edgeId, snapshot);
+      }
       pendingSaves += 1;
       useBoardStore.getState().setEdgeSaving(true);
       chainRef.current = chainRef.current
         .then(() => sendBoardEdgeChange(change))
         .then(
-          () => undefined,
-          () => {
+          () => useBoardStore.getState().clearPendingEdgeSnapshot(change.edgeId),
+          (error: unknown) => {
+            if (isRejectedMutation(error)) {
+              useBoardStore.getState().rollbackEdge(change.edgeId);
+              toastManager.add({
+                type: "error",
+                title: "This connection change could not be applied",
+                description:
+                  "The connection was restored to its last confirmed state. Your change is kept on this device for review.",
+              });
+              return;
+            }
             useBoardStore.getState().setHasQueuedChanges(true);
             toastManager.add({
               type: "error",
@@ -46,9 +64,9 @@ export function useBoardEdgePersistence(slateId: string, actorId: string | null,
           continue;
         }
         const old = previousEdges[edgeId];
-        if (!old) persist({ slateId, actorId, edgeId, kind: "create", edge });
+        if (!old) persist({ slateId, actorId, edgeId, kind: "create", edge }, null);
         else if (old.label !== edge.label) {
-          persist({ slateId, actorId, edgeId, kind: "update", label: edge.label ?? null });
+          persist({ slateId, actorId, edgeId, kind: "update", label: edge.label ?? null }, old);
         }
       }
       for (const edgeId of Object.keys(previousEdges)) {
@@ -65,7 +83,7 @@ export function useBoardEdgePersistence(slateId: string, actorId: string | null,
         if (noteAlsoDeleted) {
           cancelQueuedBoardEdgeChange(slateId, actorId, edgeId);
         } else {
-          persist({ slateId, actorId, edgeId, kind: "delete" });
+          persist({ slateId, actorId, edgeId, kind: "delete" }, edge);
         }
       }
     });
@@ -80,9 +98,25 @@ export function useBoardEdgePersistence(slateId: string, actorId: string | null,
     if (!navigator.onLine) return false;
     try {
       await flushQueuedBoardEdgeChanges(slateId, actorId);
+      for (const edgeId of Object.keys(useBoardStore.getState().pendingEdgeSnapshots)) {
+        useBoardStore.getState().clearPendingEdgeSnapshot(edgeId);
+      }
       return true;
     } catch {
       return false;
     }
   }, [actorId, canEdit, slateId]);
+}
+
+function isRejectedMutation(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  if ("status" in error && typeof error.status === "number")
+    return error.status >= 400 && error.status < 500;
+  if ("response" in error && error.response && typeof error.response === "object") {
+    const response = error.response;
+    return "status" in response && typeof response.status === "number"
+      ? response.status >= 400 && response.status < 500
+      : false;
+  }
+  return false;
 }

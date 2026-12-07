@@ -42,8 +42,13 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
           });
           saveChainRef.current = nextDelete.catch(() => undefined);
           pendingSaves.push(
-            nextDelete.catch(() => {
+            nextDelete.catch((error: unknown) => {
               savedAll = false;
+              if (isRejectedMutation(error)) {
+                useBoardStore.getState().rollbackNode(nodeId);
+                showConflictError();
+                return;
+              }
               showQueuedDeleteError();
             }),
           );
@@ -82,8 +87,13 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
       });
       saveChainRef.current = nextSave.catch(() => undefined);
       pendingSaves.push(
-        nextSave.catch(() => {
+        nextSave.catch((error: unknown) => {
           savedAll = false;
+          if (isRejectedMutation(error)) {
+            useBoardStore.getState().rollbackNode(nodeId);
+            showConflictError();
+            return;
+          }
           showQueuedSaveError();
         }),
       );
@@ -167,6 +177,9 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
           saved.dimensions.height === node.dimensions.height
         )
           continue;
+        if (!(nodeId in state.pendingSnapshots)) {
+          useBoardStore.getState().setPendingNodeSnapshot(nodeId, saved ?? null);
+        }
         dirtyNodesRef.current.set(nodeId, node);
         useBoardStore.getState().setNodeSaving(true);
         scheduleFlush();
@@ -178,6 +191,11 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
           baselineRef.current.delete(nodeId);
           useBoardStore.getState().acknowledgeRemoteDeletion(nodeId);
           continue;
+        }
+        if (!(nodeId in state.pendingSnapshots)) {
+          useBoardStore
+            .getState()
+            .setPendingNodeSnapshot(nodeId, baselineRef.current.get(nodeId) ?? null);
         }
         dirtyNodesRef.current.set(nodeId, null);
         useBoardStore.getState().setNodeSaving(true);
@@ -209,5 +227,27 @@ function showQueuedDeleteError() {
     type: "error",
     title: "Could not delete note yet",
     description: "The deletion is saved on this device and will retry when the board reconnects.",
+  });
+}
+
+function isRejectedMutation(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  if ("status" in error && typeof error.status === "number")
+    return error.status >= 400 && error.status < 500;
+  if ("response" in error && error.response && typeof error.response === "object") {
+    const response = error.response;
+    return "status" in response && typeof response.status === "number"
+      ? response.status >= 400 && response.status < 500
+      : false;
+  }
+  return false;
+}
+
+function showConflictError() {
+  toastManager.add({
+    type: "error",
+    title: "This change could not be applied",
+    description:
+      "The note was restored to its last confirmed version. Your rejected change is kept on this device for review.",
   });
 }

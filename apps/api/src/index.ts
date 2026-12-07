@@ -10,7 +10,7 @@ async function startServer() {
   await connectDatabase();
 
   const server = createServer(app);
-  const realtime = attachBoardRealtime(server);
+  const realtime = await attachBoardRealtime(server);
   server.listen(env.PORT, "0.0.0.0", () => {
     logger.info({ port: env.PORT }, "API listening");
   });

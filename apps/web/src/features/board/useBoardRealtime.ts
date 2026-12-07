@@ -130,7 +130,7 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
         setNetworkState(navigator.onLine ? "connected" : "offline");
         sendPresenceStatus(isIdleRef.current ? "away" : "active");
         // Replay saved work only after the server has let this client into the board room.
-        if (actorId) void syncQueuedBoardMutations(slateId, actorId);
+        if (actorId) syncQueuedBoardMutations(slateId, actorId);
       });
     };
     const handleConnect = () => {
@@ -193,6 +193,9 @@ async function syncQueuedBoardMutations(slateId: string, actorId: string) {
       useBoardStore.getState().markNodeSaved(node.id);
     }
     await flushQueuedBoardEdgeChanges(slateId, actorId);
+    for (const edgeId of Object.keys(useBoardStore.getState().pendingEdgeSnapshots)) {
+      useBoardStore.getState().clearPendingEdgeSnapshot(edgeId);
+    }
     store.setHasQueuedChanges(false);
   } catch {
     // Failed mutations remain queued with their original mutation IDs for the next reconnect.
