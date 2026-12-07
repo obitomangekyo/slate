@@ -1,4 +1,4 @@
-import { Minus, Plus } from "iconoir-react";
+import { Link, Minus, Plus } from "iconoir-react";
 import { useCallback, useMemo } from "react";
 import { Button } from "#/components/ui/button";
 import { ButtonGroup, ButtonGroupSeparator } from "#/components/ui/button-group";
@@ -44,6 +44,10 @@ export function BoardToolbar({
   const hasOtherCollaborators = presenceUsers.some((user) => user.userId !== actorId);
   const chooseSelectTool = useCallback(() => setActiveTool("select"), [setActiveTool]);
   const chooseNoteTool = useCallback(() => setActiveTool("note"), [setActiveTool]);
+  const chooseConnectTool = useCallback(
+    () => setActiveTool(activeTool === "connect" ? "select" : "connect"),
+    [activeTool, setActiveTool],
+  );
 
   const selectTrigger = useMemo(
     () => (
@@ -72,6 +76,21 @@ export function BoardToolbar({
       </Button>
     ),
     [activeTool, chooseNoteTool],
+  );
+  const connectTrigger = useMemo(
+    () => (
+      <Button
+        size="sm"
+        variant={activeTool === "connect" ? "secondary" : "ghost"}
+        aria-pressed={activeTool === "connect"}
+        aria-keyshortcuts="C"
+        onClick={chooseConnectTool}
+      >
+        <Link aria-hidden="true" />
+        Connect
+      </Button>
+    ),
+    [activeTool, chooseConnectTool],
   );
   const undoTrigger = useMemo(
     () => (
@@ -176,6 +195,12 @@ export function BoardToolbar({
                   <TooltipTrigger render={noteTrigger} />
                   <TooltipContent>
                     Note tool <Kbd>T</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={connectTrigger} />
+                  <TooltipContent>
+                    Connect two notes <Kbd>C</Kbd>
                   </TooltipContent>
                 </Tooltip>
               </ButtonGroup>
