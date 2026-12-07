@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SlatePresence } from "#/lib/board-socket";
-import { boardSocket } from "#/lib/board-socket";
+import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
 
 // Subscribe to visible slate rosters without counting the home page as board activity.
 export function useSlatesPresence(slateIds: string[]) {
@@ -18,7 +18,7 @@ export function useSlatesPresence(slateIds: string[]) {
     for (const slateId of joinedIdsRef.current) {
       if (desired.has(slateId)) continue;
       joinedIdsRef.current.delete(slateId);
-      boardSocket.emit("board:unwatch", slateId);
+      boardSocket.emit(SOCKET_EVENTS.BOARD_UNWATCH, slateId);
       setPresenceBySlate((current) => {
         const next = { ...current };
         delete next[slateId];
@@ -28,7 +28,7 @@ export function useSlatesPresence(slateIds: string[]) {
     for (const slateId of desired) {
       if (joinedIdsRef.current.has(slateId)) continue;
       joinedIdsRef.current.add(slateId);
-      boardSocket.emit("board:watch", slateId, (result) => {
+      boardSocket.emit(SOCKET_EVENTS.BOARD_WATCH, slateId, (result) => {
         if (result.ok) return;
         joinedIdsRef.current.delete(slateId);
       });
@@ -53,8 +53,8 @@ export function useSlatesPresence(slateIds: string[]) {
   useEffect(() => {
     boardSocket.on("connect", syncJoinedSlates);
     boardSocket.on("disconnect", handleDisconnect);
-    boardSocket.on("board:presence", handlePresence);
-    boardSocket.on("board:changed", handleBoardChanged);
+    boardSocket.on(SOCKET_EVENTS.BOARD_PRESENCE, handlePresence);
+    boardSocket.on(SOCKET_EVENTS.BOARD_CHANGED, handleBoardChanged);
     if (boardSocket.connected) syncJoinedSlates();
     else if (desiredIdsRef.current.length > 0) boardSocket.connect();
     const joinedIds = joinedIdsRef.current;
@@ -62,9 +62,9 @@ export function useSlatesPresence(slateIds: string[]) {
     return () => {
       boardSocket.off("connect", syncJoinedSlates);
       boardSocket.off("disconnect", handleDisconnect);
-      boardSocket.off("board:presence", handlePresence);
-      boardSocket.off("board:changed", handleBoardChanged);
-      for (const slateId of joinedIds) boardSocket.emit("board:unwatch", slateId);
+      boardSocket.off(SOCKET_EVENTS.BOARD_PRESENCE, handlePresence);
+      boardSocket.off(SOCKET_EVENTS.BOARD_CHANGED, handleBoardChanged);
+      for (const slateId of joinedIds) boardSocket.emit(SOCKET_EVENTS.BOARD_UNWATCH, slateId);
       joinedIds.clear();
       boardSocket.disconnect();
     };
