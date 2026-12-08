@@ -18,6 +18,7 @@ type UseBoardCameraOptions = {
   boardItemsStageRef: RefObject<HTMLElement | null>;
   boardViewportRef: RefObject<HTMLElement | null>;
   onVisibleWorldBoundsChange: (bounds: VisibleWorldBounds) => void;
+  onViewportWorldRectChange?: (bounds: VisibleWorldBounds) => void;
 };
 
 export type VisibleWorldBounds = WorldRect;
@@ -33,6 +34,7 @@ export function useBoardCamera({
   boardItemsStageRef,
   boardViewportRef,
   onVisibleWorldBoundsChange,
+  onViewportWorldRectChange,
 }: UseBoardCameraOptions) {
   // useRef is a small storage box React keeps between renders. Unlike normal
   // React state, changing what is inside does NOT make React redo the whole
@@ -117,8 +119,24 @@ export function useBoardCamera({
         boardItemsStage.style.transform = `translate3d(${stageTranslationScreenX}px, ${stageTranslationScreenY}px, 0) scale(${zoomLevel.current})`;
       }
       syncVisibleWorldBounds(forceCullBounds);
+      const viewport = boardViewportRef.current;
+      if (viewport && onViewportWorldRectChange) {
+        const zoom = zoomLevel.current;
+        onViewportWorldRectChange({
+          minX: -cameraOffsetX.current,
+          minY: -cameraOffsetY.current,
+          maxX: viewport.clientWidth / zoom - cameraOffsetX.current,
+          maxY: viewport.clientHeight / zoom - cameraOffsetY.current,
+        });
+      }
     },
-    [dotGridCanvasRef, boardItemsStageRef, syncVisibleWorldBounds],
+    [
+      dotGridCanvasRef,
+      boardItemsStageRef,
+      boardViewportRef,
+      onViewportWorldRectChange,
+      syncVisibleWorldBounds,
+    ],
   );
 
   useEffect(() => {
