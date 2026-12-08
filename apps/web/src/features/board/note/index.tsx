@@ -507,7 +507,13 @@ const NoteCard = memo(function NoteCard({
         onPointerCancel={handlePointerUp}
         onDoubleClick={handleDoubleClick}
         onKeyDown={handleMoveKeyDown}
-        className="z-0 col-start-1 row-start-1 min-h-full w-full cursor-grab rounded-sm border-0 bg-transparent p-0 active:cursor-grabbing"
+        className={cn(
+          "z-0 col-start-1 row-start-1 min-h-full w-full rounded-sm border-0 bg-transparent p-0",
+          !isEditing && activeTool !== "connect" && canEdit && "cursor-grab active:cursor-grabbing",
+          isEditing && canEdit && "cursor-text",
+          !isEditing && activeTool === "connect" && canEdit && "cursor-crosshair",
+          !canEdit && "cursor-default",
+        )}
       />
 
       {/* The controls stay above the card but inside its raised stacking layer. */}

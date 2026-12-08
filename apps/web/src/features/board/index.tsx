@@ -35,6 +35,7 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
   const dotGridCanvasRef = useRef<HTMLCanvasElement>(null);
   const boardViewportRef = useRef<HTMLDivElement>(null);
   const boardItemsStageRef = useRef<HTMLElement>(null);
+  const publishViewportRef = useRef<(bounds: VisibleWorldBounds) => void>(() => {});
   const [visibleWorldBounds, setVisibleWorldBounds] = useState<VisibleWorldBounds | null>(null);
   const [draftCursorWorld, setDraftCursorWorld] = useState<{ x: number; y: number } | null>(null);
   const pendingEdgeSourceId = useBoardStore((state) => state.pendingEdgeSourceId);
@@ -53,6 +54,10 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
       return nextBounds;
     });
   }, []);
+  const publishViewportChange = useCallback(
+    (bounds: VisibleWorldBounds) => publishViewportRef.current(bounds),
+    [],
+  );
 
   // The camera: remembers where we are looking and gives us the moves.
   const {
@@ -67,6 +72,7 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
     boardItemsStageRef,
     boardViewportRef,
     onVisibleWorldBoundsChange: updateVisibleWorldBounds,
+    onViewportWorldRectChange: publishViewportChange,
   });
   const hydrateBoard = useBoardStore((state) => state.hydrateBoard);
   const panCameraByScreenDistance = useCallback(
@@ -159,6 +165,7 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
               slateId={slateId}
               viewportRef={boardViewportRef}
               screenToWorld={screenToWorld}
+              publishViewportRef={publishViewportRef}
             />
             <BoardEdgesLayer
               draftCursorWorld={pendingEdgeSourceId ? draftCursorWorld : null}
