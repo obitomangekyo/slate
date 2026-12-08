@@ -1,11 +1,17 @@
 import type { BoardCursorMessage, Point } from "@slate/shared";
-import { type CSSProperties, type RefObject, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
+import type { VisibleWorldBounds } from "./useBoardCamera";
 
 const CURSOR_SEND_INTERVAL_MS = 40;
 const CURSOR_ARTWORK_SCALE = 0.032;
-const CURSOR_LABEL_OFFSET_X = (690 - 295) * CURSOR_ARTWORK_SCALE + 4;
-const CURSOR_LABEL_OFFSET_Y = (685 - 239) * CURSOR_ARTWORK_SCALE + 4;
 const CURSOR_LABEL_STYLE = {
   transform: "scale(var(--board-inverse-zoom, 1))",
   transformOrigin: "top left",
@@ -21,53 +27,122 @@ export function BoardCursorsLayer({
   slateId,
   viewportRef,
   screenToWorld,
+  publishViewportRef,
 }: {
   slateId: string;
   viewportRef: RefObject<HTMLDivElement | null>;
   screenToWorld: (x: number, y: number) => Point;
+  publishViewportRef: RefObject<(bounds: VisibleWorldBounds) => void>;
 }) {
-  const [cursors, setCursors] = useState<Record<string, BoardCursorMessage>>({});
+  const [cursorState, setCursorState] = useState<{
+    slateId: string;
+    cursors: Record<string, BoardCursorMessage>;
+  }>({ slateId, cursors: {} });
+  const cursors = cursorState.slateId === slateId ? cursorState.cursors : {};
+  const pointerRef = useRef<Point | null>(null);
+  const pointerTypeRef = useRef<string>("");
+  const lastSentAt = useRef(0);
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestViewport = useRef<VisibleWorldBounds | null>(null);
+
+  const publish = useCallback(
+    (viewport: VisibleWorldBounds | null) => {
+      latestViewport.current = viewport;
+      if (!boardSocket.connected) return;
+      const now = performance.now();
+      const send = () => {
+        pendingTimer.current = null;
+        if (!boardSocket.connected || !latestViewport.current) return;
+        lastSentAt.current = performance.now();
+        boardSocket.emit(SOCKET_EVENTS.BOARD_CURSOR, {
+          slateId,
+          viewport: latestViewport.current,
+          position:
+            pointerTypeRef.current === "mouse" || pointerTypeRef.current === "pen"
+              ? pointerRef.current
+              : null,
+        });
+      };
+      const delay = Math.max(0, CURSOR_SEND_INTERVAL_MS - (now - lastSentAt.current));
+      if (delay === 0) send();
+      else if (pendingTimer.current === null) pendingTimer.current = setTimeout(send, delay);
+    },
+    [slateId],
+  );
+
+  useEffect(() => {
+    publishViewportRef.current = (bounds) => publish(bounds);
+    return () => {
+      publishViewportRef.current = () => {};
+    };
+  }, [publish, publishViewportRef]);
 
   useEffect(() => {
     const receive = (cursor: BoardCursorMessage) => {
       if (cursor.slateId !== slateId) return;
-      setCursors((current) => {
-        const next = { ...current };
-        if (cursor.position) next[cursor.userId] = cursor;
-        else delete next[cursor.userId];
-        return next;
+      setCursorState((current) => {
+        const currentCursors = current.slateId === slateId ? current.cursors : {};
+        const next = { ...currentCursors };
+        if (cursor.viewport) next[cursor.sessionId] = cursor;
+        else delete next[cursor.sessionId];
+        return { slateId, cursors: next };
       });
     };
+    const clear = () => setCursorState({ slateId, cursors: {} });
     boardSocket.on(SOCKET_EVENTS.BOARD_CURSOR, receive);
+    boardSocket.on("disconnect", clear);
     return () => {
       boardSocket.off(SOCKET_EVENTS.BOARD_CURSOR, receive);
+      boardSocket.off("disconnect", clear);
     };
   }, [slateId]);
 
   useEffect(() => {
-    let lastSentAt = 0;
     const move = (event: PointerEvent) => {
-      const now = performance.now();
-      if (now - lastSentAt < CURSOR_SEND_INTERVAL_MS || !boardSocket.connected) return;
-      lastSentAt = now;
-      boardSocket.emit(SOCKET_EVENTS.BOARD_CURSOR, {
-        slateId,
-        position: screenToWorld(event.clientX, event.clientY),
-      });
+      const bounds = viewport?.getBoundingClientRect();
+      if (!bounds) return;
+      pointerTypeRef.current = event.pointerType;
+      pointerRef.current =
+        event.pointerType === "mouse" || event.pointerType === "pen"
+          ? screenToWorld(event.clientX - bounds.left, event.clientY - bounds.top)
+          : null;
+      if (latestViewport.current) publish(latestViewport.current);
     };
     const leave = () => {
-      if (boardSocket.connected)
-        boardSocket.emit(SOCKET_EVENTS.BOARD_CURSOR, { slateId, position: null });
+      pointerRef.current = null;
+      if (latestViewport.current) publish(latestViewport.current);
     };
     const viewport = viewportRef.current;
     viewport?.addEventListener("pointermove", move);
     viewport?.addEventListener("pointerleave", leave);
+    const reconnect = () => {
+      const rect = viewport?.getBoundingClientRect();
+      if (!rect) return;
+      const topLeft = screenToWorld(0, 0);
+      const bottomRight = screenToWorld(rect.width, rect.height);
+      publish({
+        minX: topLeft.x,
+        minY: topLeft.y,
+        maxX: bottomRight.x,
+        maxY: bottomRight.y,
+      });
+    };
+    boardSocket.on("connect", reconnect);
+    const handleBoardJoined = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === slateId) reconnect();
+    };
+    window.addEventListener("slate:board-joined", handleBoardJoined);
+    reconnect();
     return () => {
       viewport?.removeEventListener("pointermove", move);
       viewport?.removeEventListener("pointerleave", leave);
-      leave();
+      boardSocket.off("connect", reconnect);
+      window.removeEventListener("slate:board-joined", handleBoardJoined);
+      if (pendingTimer.current) clearTimeout(pendingTimer.current);
+      if (boardSocket.connected)
+        boardSocket.emit(SOCKET_EVENTS.BOARD_CURSOR, { slateId, viewport: null, position: null });
     };
-  }, [screenToWorld, slateId, viewportRef]);
+  }, [publish, screenToWorld, slateId, viewportRef]);
 
   return (
     <svg
@@ -79,26 +154,25 @@ export function BoardCursorsLayer({
       role="img"
     >
       {Object.values(cursors).flatMap((cursor) => {
-        if (!cursor.position) return [];
-        const { x, y } = cursor.position;
+        if (!cursor.viewport) return [];
+        const { minX, minY, maxX, maxY } = cursor.viewport;
         const label = truncateMiddle(cursor.name, CURSOR_MAX_LABEL_CHARACTERS);
         const textWidth = label.length * CURSOR_TEXT_WIDTH_PER_CHARACTER;
         const labelWidth = Math.max(34, Math.min(CURSOR_MAX_LABEL_WIDTH, textWidth + 14));
         return (
-          <g key={cursor.userId}>
-            <g
-              transform={`translate(${x} ${y}) scale(${CURSOR_ARTWORK_SCALE}) translate(-295 -239)`}
-            >
-              <path
-                d="M 313.89 250.28 L 671.11 463.72 Q 690 475 669.02 481.62 L 526.70 526.57 Q 500 535 482.96 557.22 L 398.39 667.54 Q 385 685 380.65 663.43 L 299.35 260.57 Q 295 239 313.89 250.28 Z"
-                fill="var(--color-paper-raised, #fbf8f0)"
-              />
-              <path
-                d="M 322.13 283.00 L 642.87 468.00 Q 655 475 641.56 478.90 L 519.21 514.42 Q 500 520 487.72 535.79 L 403.60 643.95 Q 395 655 391.94 641.34 L 313.06 289.66 Q 310 276 322.13 283.00 Z"
-                fill={cursor.color}
-              />
-            </g>
-            <g transform={`translate(${x + CURSOR_LABEL_OFFSET_X} ${y + CURSOR_LABEL_OFFSET_Y})`}>
+          <g key={cursor.sessionId}>
+            <rect
+              x={minX}
+              y={minY}
+              width={maxX - minX}
+              height={maxY - minY}
+              fill="none"
+              stroke={cursor.color}
+              strokeWidth="1.5"
+              strokeDasharray="8 5"
+              vectorEffect="non-scaling-stroke"
+            />
+            <g transform={`translate(${minX} ${minY})`}>
               <g style={CURSOR_LABEL_STYLE}>
                 <rect width={labelWidth} height="18" rx="5" fill={cursor.color} />
                 <text
@@ -115,6 +189,20 @@ export function BoardCursorsLayer({
                 </text>
               </g>
             </g>
+            {cursor.position && (
+              <g
+                transform={`translate(${cursor.position.x} ${cursor.position.y}) scale(${CURSOR_ARTWORK_SCALE}) translate(-295 -239)`}
+              >
+                <path
+                  d="M 313.89 250.28 L 671.11 463.72 Q 690 475 669.02 481.62 L 526.70 526.57 Q 500 535 482.96 557.22 L 398.39 667.54 Q 385 685 380.65 663.43 L 299.35 260.57 Q 295 239 313.89 250.28 Z"
+                  fill="var(--color-paper-raised, #fbf8f0)"
+                />
+                <path
+                  d="M 322.13 283.00 L 642.87 468.00 Q 655 475 641.56 478.90 L 519.21 514.42 Q 500 520 487.72 535.79 L 403.60 643.95 Q 395 655 391.94 641.34 L 313.06 289.66 Q 310 276 322.13 283.00 Z"
+                  fill={cursor.color}
+                />
+              </g>
+            )}
           </g>
         );
       })}

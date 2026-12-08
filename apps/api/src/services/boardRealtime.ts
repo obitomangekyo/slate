@@ -43,6 +43,13 @@ interface BoardSocketData {
   collaborationSeedNodeIds: string[];
   collaborationPendingNodeIds: string[];
   collaborationSeedReleaseRequestedNodeIds: string[];
+  boardViewports: Record<
+    string,
+    {
+      viewport: NonNullable<ReturnType<typeof BoardCursorPayloadSchema.parse>["viewport"]>;
+      position: ReturnType<typeof BoardCursorPayloadSchema.parse>["position"];
+    }
+  >;
 }
 
 const COLLABORATION_SEED_LEASE_MS = 15_000;
@@ -91,6 +98,7 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
       socket.data.collaborationSeedNodeIds = [];
       socket.data.collaborationPendingNodeIds = [];
       socket.data.collaborationSeedReleaseRequestedNodeIds = [];
+      socket.data.boardViewports = {};
       next();
     } catch (error) {
       next(error instanceof Error ? error : new Error("Socket authentication failed."));
@@ -101,8 +109,18 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
     socket.on(SOCKET_EVENTS.BOARD_CURSOR, (input) => {
       const cursor = BoardCursorPayloadSchema.safeParse(input);
       if (!cursor.success || !socket.data.joinedSlateIds.includes(cursor.data.slateId)) return;
+      if (cursor.data.viewport) {
+        socket.data.boardViewports[cursor.data.slateId] = {
+          viewport: cursor.data.viewport,
+          position: cursor.data.position ?? null,
+        };
+      } else {
+        delete socket.data.boardViewports[cursor.data.slateId];
+      }
       socket.to(boardRoom(cursor.data.slateId)).emit(SOCKET_EVENTS.BOARD_CURSOR, {
         ...cursor.data,
+        position: cursor.data.position ?? null,
+        sessionId: socket.id,
         userId: socket.data.userId ?? socket.id,
         name: socket.data.userName ?? "Guest",
         color: socket.data.userColor ?? "#54776e",
@@ -150,6 +168,19 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
           await socket.join(boardRoom(slateId));
           await socket.join(presenceRoom(slateId));
         }
+        const boardSockets = await socket.nsp.in(boardRoom(slateId)).fetchSockets();
+        for (const boardSocket of boardSockets) {
+          const cursor = boardSocket.data.boardViewports[slateId];
+          if (!cursor || boardSocket.id === socket.id) continue;
+          socket.emit(SOCKET_EVENTS.BOARD_CURSOR, {
+            slateId,
+            sessionId: boardSocket.id,
+            userId: boardSocket.data.userId ?? boardSocket.id,
+            name: boardSocket.data.userName ?? "Guest",
+            color: boardSocket.data.userColor ?? "#54776e",
+            ...cursor,
+          });
+        }
         if (canEdit && !socket.data.editorSlateIds.includes(slateId)) {
           socket.data.editorSlateIds = [...socket.data.editorSlateIds, slateId];
         }
@@ -167,8 +198,11 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
           userId: socket.data.userId ?? socket.id,
           name: socket.data.userName ?? "Guest",
           color: socket.data.userColor ?? "#54776e",
+          sessionId: socket.id,
+          viewport: null,
           position: null,
         });
+      delete socket.data.boardViewports[slateId];
       socket.leave(boardRoom(slateId));
       socket.leave(presenceRoom(slateId));
       socket.data.joinedSlateIds = socket.data.joinedSlateIds.filter((id) => id !== slateId);
@@ -613,11 +647,14 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
       for (const slateId of joinedSlateIds)
         socket.to(boardRoom(slateId)).emit(SOCKET_EVENTS.BOARD_CURSOR, {
           slateId,
+          sessionId: socket.id,
           userId: socket.data.userId ?? socket.id,
           name: socket.data.userName ?? "Guest",
           color: socket.data.userColor ?? "#54776e",
+          viewport: null,
           position: null,
         });
+      socket.data.boardViewports = {};
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
       const releasedSeeds = await Promise.all(

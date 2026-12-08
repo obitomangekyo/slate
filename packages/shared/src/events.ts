@@ -93,7 +93,16 @@ export const BoardPreviewSchema = z
   .refine((preview) => preview.position || preview.dimensions);
 export const BoardCursorPayloadSchema = z.object({
   slateId: SlateIdSchema,
-  position: PointSchema.nullable(),
+  viewport: z
+    .object({
+      minX: z.number(),
+      minY: z.number(),
+      maxX: z.number(),
+      maxY: z.number(),
+    })
+    .refine((rect) => rect.maxX > rect.minX && rect.maxY > rect.minY)
+    .nullable(),
+  position: PointSchema.nullable().optional(),
 });
 export const BoardPresenceUpdateSchema = z.object({
   slateId: SlateIdSchema,
@@ -141,10 +150,12 @@ export interface BoardPresence {
 
 export interface BoardCursorMessage {
   slateId: string;
+  sessionId: string;
   userId: string;
   name: string;
   color: string;
-  position: Point | null;
+  viewport: z.infer<typeof BoardCursorPayloadSchema>["viewport"];
+  position?: Point | null;
 }
 
 export type NoteCollaborationRequest = Omit<

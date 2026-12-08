@@ -130,6 +130,7 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
         isJoined = true;
         setNetworkState(navigator.onLine ? "connected" : "offline");
         sendPresenceStatus(isIdleRef.current ? "away" : "active");
+        window.dispatchEvent(new CustomEvent("slate:board-joined", { detail: slateId }));
         // Replay saved work only after the server has let this client into the board room.
         if (actorId) syncQueuedBoardMutations(slateId, actorId);
       });
