@@ -16,6 +16,16 @@ import { AuthFormTransition } from "#/components/auth/auth-form-transition";
 import { AuthPending } from "#/components/auth/auth-pending";
 import { PasswordInput } from "#/components/auth/password-input";
 import { Alert, AlertDescription } from "#/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
 import {
   Field,
@@ -46,7 +56,7 @@ import {
   useResendEmailVerificationMutation,
   useVerifyEmailMutation,
 } from "#/lib/auth";
-import type { EmailVerificationChallenge } from "#/types/auth";
+import { notifyAuthChanged } from "#/lib/auth-sync";
 
 const verificationSlots = ["first", "second", "third", "fourth", "fifth", "sixth"] as const;
 
@@ -108,7 +118,11 @@ export const Route = createFileRoute("/_is_out/register")({
   validateSearch: registerSearchSchema,
   beforeLoad: async ({ context }) => {
     const user = await context.queryClient.query({ ...authQueryOptions, staleTime: "static" });
-    if (user) throw redirect({ to: "/" });
+    if (user) {
+      // This also catches sessions created by the OAuth callback.
+      notifyAuthChanged();
+      throw redirect({ to: "/" });
+    }
   },
   component: RouteComponent,
 });
@@ -120,8 +134,8 @@ function RouteComponent() {
   const registerMutation = useRegisterMutation();
   const verifyEmailMutation = useVerifyEmailMutation();
   const resendMutation = useResendEmailVerificationMutation();
-  const [challenge, setChallenge] = useState<EmailVerificationChallenge | null>(null);
-  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const challenge = registerMutation.data;
+  const [editDetailsOpen, setEditDetailsOpen] = useState(false);
   const {
     control,
     handleSubmit,
@@ -146,10 +160,6 @@ function RouteComponent() {
       password: values.password,
     };
     registerMutation.mutate(input, {
-      onSuccess: (nextChallenge) => {
-        setChallenge(nextChallenge);
-        setResendMessage(null);
-      },
       onError: (err) => handleFormApiError(err, setError, "Could not create your account"),
     });
   };
@@ -159,9 +169,11 @@ function RouteComponent() {
     setValue("code", "", { shouldValidate: false });
     clearErrors("code");
 
-    setChallenge(null);
-    setResendMessage(null);
-  }, [clearErrors, setValue]);
+    registerMutation.reset();
+    resendMutation.reset();
+    setEditDetailsOpen(false);
+  }, [clearErrors, registerMutation, resendMutation, setValue]);
+  const openEditDetails = useCallback(() => setEditDetailsOpen(true), []);
 
   const onVerify = useCallback(
     (
@@ -200,15 +212,13 @@ function RouteComponent() {
     (setFormError: UseFormSetError<RegistrationFormValues>) => {
       // Prevent repeated clicks while waiting for the API or its resend timer.
       if (!challenge || resendMutation.isPending || resendCooldown > 0) return;
-      setResendMessage(null);
+      resendMutation.reset();
       resendMutation.mutate(
         { challengeId: challenge.challengeId },
         {
-          onSuccess: ({ resendAvailableAt }) => {
-            setChallenge((current) => (current ? { ...current, resendAvailableAt } : current));
+          onSuccess: () => {
             setValue("code", "", { shouldValidate: false });
             clearErrors("code");
-            setResendMessage("A fresh verification code has been sent.");
           },
           onError: (err) =>
             handleFormApiError(err, setFormError, "Could not resend your verification code"),
@@ -294,21 +304,24 @@ function RouteComponent() {
         />
         {!challenge && (!assessment || assessment.score < MIN_PASSWORD_SCORE) && (
           <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-muted text-xs">Password strength</span>
-              <span className="text-ink text-xs font-medium" aria-live="polite">
-                {isChecking ? "Checking..." : (label ?? "Not assessed")}
-              </span>
-            </div>
+            {(field.value ?? "").length > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted text-xs">Password strength</span>
+                <span className="text-ink text-xs font-medium" aria-live="polite">
+                  {isChecking ? "Checking..." : (label ?? "Not assessed")}
+                </span>
+              </div>
+            )}
             {assessment && assessment.score < MIN_PASSWORD_SCORE && (
               <p className="text-clay-dark text-xs">
-                This password is too easy to guess. Slate requires a Strong password or better.
+                This password may be easy to guess. Try a longer or less predictable passphrase.
                 {assessment.feedback ? ` ${assessment.feedback}` : ""}
               </p>
             )}
             {!assessment && !isChecking && (
               <p className="text-muted text-xs">
-                Use a unique passphrase. Your password must score Strong or better.
+                Use a password you can remember. A longer passphrase is often easier to remember and
+                harder to guess.
               </p>
             )}
           </div>
@@ -438,20 +451,36 @@ function RouteComponent() {
                     ? `Resend code in ${resendCooldown}s`
                     : "Resend code"}
               </Button>
-              {resendMessage && (
+              {resendMutation.isSuccess && (
                 <output aria-live="polite" className="text-mineral text-center text-xs">
-                  {resendMessage}
+                  A fresh verification code has been sent.
                 </output>
               )}
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full"
-                disabled={verifyEmailMutation.isPending}
-                onClick={handleEditDetails}
-              >
-                Edit registration details
-              </Button>
+              <AlertDialog open={editDetailsOpen} onOpenChange={setEditDetailsOpen}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  disabled={verifyEmailMutation.isPending}
+                  onClick={openEditDetails}
+                >
+                  Edit registration details
+                </Button>
+                <AlertDialogContent className="border-line bg-paper-raised text-ink rounded-sm border shadow-xl">
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Edit your registration details?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Your registration has already been submitted. You can return to change your
+                      details, but submitting again with the same email may tell you that the
+                      address is already in use. Continue only if you need to correct your details.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Keep verifying</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleEditDetails}>Edit details</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </>
           )}
         </FieldGroup>
