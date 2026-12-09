@@ -1,8 +1,11 @@
-import { Outlet } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { Outlet, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import SlateAppIcon from "#/assets/svgs/slate-app-icon.svg?react";
 import { Toaster } from "#/components/ui/toast";
 import { TooltipProvider } from "#/components/ui/tooltip";
+import { authQueryOptions } from "#/lib/auth";
+import { listenForAuthChanges } from "#/lib/auth-sync";
 import { reportError } from "#/lib/error-reporting";
 import { Sentry } from "#/lib/sentry";
 
@@ -11,6 +14,19 @@ function reloadPage() {
 }
 
 export function RootLayout() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  // Recheck the server session and rerun route guards when another tab logs in or out.
+  useEffect(
+    () =>
+      listenForAuthChanges(() => {
+        queryClient.removeQueries({ queryKey: authQueryOptions.queryKey, exact: true });
+        router.invalidate();
+      }),
+    [queryClient, router],
+  );
+
   // Listen for errors outside React and show app-wide toast messages in this layout.
   useEffect(() => {
     const onUnhandledRejection = (event: PromiseRejectionEvent) =>

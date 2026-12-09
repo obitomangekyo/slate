@@ -12,8 +12,8 @@ import type { VisibleWorldBounds } from "./useBoardCamera";
 
 const CURSOR_SEND_INTERVAL_MS = 40;
 const CURSOR_ARTWORK_SCALE = 0.032;
-const CURSOR_LABEL_STYLE = {
-  transform: "scale(var(--board-inverse-zoom, 1))",
+const VIEWPORT_LABEL_STYLE = {
+  transform: "scale(var(--board-inverse-zoom, 1)) translate(4px, 4px)",
   transformOrigin: "top left",
 } satisfies CSSProperties;
 const CURSOR_LAYER_STYLE = { position: "absolute", zIndex: 50 } satisfies CSSProperties;
@@ -169,16 +169,24 @@ export function BoardCursorsLayer({
               fill="none"
               stroke={cursor.color}
               strokeWidth="1.5"
+              strokeOpacity="0.58"
               strokeDasharray="8 5"
               vectorEffect="non-scaling-stroke"
             />
-            <g transform={`translate(${minX} ${minY})`}>
-              <g style={CURSOR_LABEL_STYLE}>
-                <rect width={labelWidth} height="18" rx="5" fill={cursor.color} />
+            <g transform={`translate(${maxX} ${maxY})`}>
+              <g style={VIEWPORT_LABEL_STYLE}>
+                <rect
+                  width={labelWidth}
+                  height="18"
+                  rx="5"
+                  fill={cursor.color}
+                  fillOpacity="0.84"
+                />
                 <text
                   x="7.5"
                   y="12.5"
                   fill={getCursorLabelColor(cursor.color)}
+                  fillOpacity="0.96"
                   fontSize="9"
                   fontWeight="600"
                   fontFamily="inherit"
@@ -192,6 +200,7 @@ export function BoardCursorsLayer({
             {cursor.position && (
               <g
                 transform={`translate(${cursor.position.x} ${cursor.position.y}) scale(${CURSOR_ARTWORK_SCALE}) translate(-295 -239)`}
+                opacity="0.78"
               >
                 <path
                   d="M 313.89 250.28 L 671.11 463.72 Q 690 475 669.02 481.62 L 526.70 526.57 Q 500 535 482.96 557.22 L 398.39 667.54 Q 385 685 380.65 663.43 L 299.35 260.57 Q 295 239 313.89 250.28 Z"

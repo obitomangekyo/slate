@@ -6,7 +6,7 @@ import {
 } from "@slate/shared";
 import { z } from "zod";
 
-export const MIN_PASSWORD_SCORE = 3;
+export const MIN_PASSWORD_SCORE = 2;
 
 // The browser and API share the base rules; this adds fields used only by the form.
 export const registrationSchema = RegisterInputSchema.extend({

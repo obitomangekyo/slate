@@ -23,6 +23,7 @@ import {
   useResendEmailVerificationMutation,
   useVerifyEmailMutation,
 } from "#/lib/auth";
+import { notifyAuthChanged } from "#/lib/auth-sync";
 import type { VerifyEmailInput } from "#/types/auth";
 
 const verificationSlots = ["first", "second", "third", "fourth", "fifth", "sixth"] as const;
@@ -44,6 +45,8 @@ export const Route = createFileRoute("/_is_out/login")({
     const user = await context.queryClient.query({ ...authQueryOptions, staleTime: "static" });
 
     if (user) {
+      // This also catches sessions created by the OAuth callback.
+      notifyAuthChanged();
       throw redirect({ to: "/" });
     }
   },
@@ -58,8 +61,6 @@ function RouteComponent() {
   const verifyEmailMutation = useVerifyEmailMutation();
   const resendMutation = useResendEmailVerificationMutation();
   const [code, setCode] = useState("");
-  const [resendMessage, setResendMessage] = useState<string | null>(null);
-  const [resendAvailableAtOverride, setResendAvailableAtOverride] = useState<string | undefined>();
   // A correct password for an unverified account is a failed login with a verification challenge.
   const loginError = loginMutation.error?.response?.data;
   const verification =
@@ -69,7 +70,7 @@ function RouteComponent() {
       ? loginError.data.verification
       : undefined;
   const resendCooldown = useEmailResendCooldown(
-    resendAvailableAtOverride ?? verification?.resendAvailableAt,
+    resendMutation.data?.resendAvailableAt ?? verification?.resendAvailableAt,
   );
 
   const {
@@ -100,8 +101,6 @@ function RouteComponent() {
           data.data.verification
         ) {
           setCode("");
-          setResendMessage(null);
-          setResendAvailableAtOverride(undefined);
           return;
         }
         handleFormApiError(err, setError, "Sign in failed");
@@ -114,7 +113,6 @@ function RouteComponent() {
       // Remove separators but preserve letter case because the code is case-sensitive.
       const nextCode = value.replace(/[^A-Za-z0-9]/g, "").slice(0, 6);
       setCode(nextCode);
-      setResendMessage(null);
 
       if (nextCode.length < 6) return;
       if (!verification || verifyEmailMutation.isPending) return;
@@ -134,14 +132,12 @@ function RouteComponent() {
   const handleResendCode = useCallback(() => {
     // The server enforces this cooldown too; this check keeps the interface in sync.
     if (!verification || resendMutation.isPending || resendCooldown > 0) return;
-    setResendMessage(null);
+    resendMutation.reset();
     resendMutation.mutate(
       { challengeId: verification.challengeId },
       {
-        onSuccess: ({ resendAvailableAt }) => {
+        onSuccess: () => {
           setCode("");
-          setResendAvailableAtOverride(resendAvailableAt);
-          setResendMessage("A fresh verification code has been sent.");
         },
         onError: (error) => handleFormApiError(error, setError, "Could not resend your code"),
       },
@@ -153,10 +149,9 @@ function RouteComponent() {
     // Clear pending errors and challenge details when leaving verification mode.
     loginMutation.reset();
     verifyEmailMutation.reset();
+    resendMutation.reset();
     setCode("");
-    setResendMessage(null);
-    setResendAvailableAtOverride(undefined);
-  }, [loginMutation, verifyEmailMutation]);
+  }, [loginMutation, resendMutation, verifyEmailMutation]);
 
   const oauthErrorMessage = oauthError
     ? "Google sign-in could not be completed. Please try again."
@@ -299,9 +294,9 @@ function RouteComponent() {
                       ? `Resend code in ${resendCooldown}s`
                       : "Resend code"}
                 </Button>
-                {resendMessage && (
+                {resendMutation.isSuccess && (
                   <output aria-live="polite" className="text-mineral text-center text-xs">
-                    {resendMessage}
+                    A fresh verification code has been sent.
                   </output>
                 )}
                 <Button
