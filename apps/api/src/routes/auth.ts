@@ -128,7 +128,8 @@ authRouter.get("/google/callback", async (req, res) => {
 
   setAuthCookies(res, result.session.accessToken, result.session.refreshToken);
 
-  res.redirect(env.WEB_APP_URL);
+  // Let the login route validate the new session and notify any other open tabs.
+  res.redirect(new URL("/login?oauth=success", env.WEB_APP_URL).toString());
 });
 
 // Create a pending account and email its one-time verification code.

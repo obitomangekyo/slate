@@ -11,6 +11,7 @@ import { type AxiosError, isAxiosError } from "axios";
 import type { FieldValues, Path, UseFormSetError } from "react-hook-form";
 import { toastManager } from "#/components/ui/toast";
 import { api } from "#/lib/api";
+import { notifyAuthChanged } from "#/lib/auth-sync";
 import type {
   EmailVerificationChallenge,
   ResendEmailVerificationInput,
@@ -53,6 +54,7 @@ export function useLoginMutation() {
     onSuccess: (user) => {
       // Update the shared current-user cache so protected routes see the new session.
       queryClient.setQueryData(authQueryOptions.queryKey, user);
+      notifyAuthChanged();
     },
   });
 }
@@ -92,6 +94,7 @@ export function useVerifyEmailMutation() {
     onSuccess: (user) => {
       // Verification also signs in, so store that user in the same shared cache.
       queryClient.setQueryData(authQueryOptions.queryKey, user);
+      notifyAuthChanged();
     },
   });
 }
@@ -122,6 +125,7 @@ export function useLogoutMutation() {
       await api.post("/auth/logout");
     },
     onSuccess: () => {
+      notifyAuthChanged();
       // Remove private cached data after the API clears the browser session.
       queryClient.setQueryData(authQueryOptions.queryKey, null);
       queryClient.clear();

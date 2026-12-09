@@ -16,12 +16,12 @@ export function StarredSlateCard({ slate }: { slate: SlateSummary }) {
   );
 
   return (
-    <article className="group border-line bg-paper-raised hover:border-mineral relative flex min-h-28 flex-col justify-center rounded-sm border p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <article className="group border-line bg-paper-raised hover:border-mineral grid min-h-28 rounded-sm border shadow-sm transition duration-200 *:[grid-area:1/1] hover:-translate-y-0.5 hover:shadow-md">
       <Link
         to="/s/$slateId"
         params={slateRouteParams}
         aria-label={`Open ${slate.title}`}
-        className="focus-visible:outline-mineral flex items-center gap-3 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="focus-visible:outline-mineral flex items-center gap-3 rounded-[inherit] p-3 focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <span className="bg-citron/20 text-citron-dark flex size-9 shrink-0 items-center justify-center rounded-xs">
           <Star className="size-4 fill-current" aria-hidden="true" />
@@ -48,7 +48,7 @@ export function StarredSlateCard({ slate }: { slate: SlateSummary }) {
         aria-pressed={slate.starred}
         disabled={starMutation.isPending}
         onClick={removeStar}
-        className="text-muted hover:text-clay-dark absolute top-1 right-1 size-7"
+        className="text-muted hover:text-clay-dark mt-1 mr-1 size-7 self-start justify-self-end"
       >
         <Star className="size-3.5 fill-current" />
       </Button>
