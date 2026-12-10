@@ -83,6 +83,7 @@ async function applyOnSlate(
         position: change.node.position,
         dimensions: change.node.dimensions,
         tone: change.node.tone,
+        ...(change.node.color && { color: change.node.color }),
         votes: [],
         version: 0,
         updatedBy: actor.id,
@@ -95,6 +96,7 @@ async function applyOnSlate(
         position: created.position,
         dimensions: created.dimensions,
         tone: created.tone,
+        ...(created.color && { color: created.color }),
         votes: created.votes,
         version: created.version,
         updatedAt: created.updatedAt.toISOString(),
@@ -129,6 +131,7 @@ async function applyOnSlate(
         position: updated.position,
         dimensions: updated.dimensions,
         tone: updated.tone,
+        ...(updated.color && { color: updated.color }),
         votes: updated.votes,
         version: updated.version,
         updatedAt: updated.updatedAt.toISOString(),
@@ -136,7 +139,7 @@ async function applyOnSlate(
       action =
         change.changes.content !== undefined
           ? "note.edited"
-          : change.changes.tone !== undefined
+          : change.changes.tone !== undefined || change.changes.color !== undefined
             ? "note.tone_changed"
             : change.changes.position !== undefined
               ? "note.moved"
@@ -153,12 +156,14 @@ async function applyOnSlate(
         content: current.content,
         position: current.position,
         tone: current.tone,
+        ...(current.color && { color: current.color }),
         dimensions: current.dimensions,
       };
       after = {
         content: updated.content,
         position: updated.position,
         tone: updated.tone,
+        ...(updated.color && { color: updated.color }),
         dimensions: updated.dimensions,
       };
       nodeVersion = updated.version;
@@ -197,6 +202,7 @@ async function applyOnSlate(
           position: deleted.position,
           dimensions: deleted.dimensions,
           tone: deleted.tone,
+          ...(deleted.color && { color: deleted.color }),
           votes: deleted.votes,
           version: deleted.version,
           updatedAt: deleted.updatedAt.toISOString(),

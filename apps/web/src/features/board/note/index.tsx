@@ -1,25 +1,37 @@
 import { type CanvasNode, MIN_NOTE_DIMENSIONS, NODE_TONES, type NodeTone } from "@slate/shared";
 import { cn } from "cn";
 import parse from "html-react-parser";
-import { DotsGrid3x3, Link, Minus, Plus, Text, Trash } from "iconoir-react";
+import { DotsGrid3x3, Link, Palette, Text, Trash } from "iconoir-react";
 import {
   type ComponentProps,
+  type CSSProperties,
+  type FocusEvent,
   type KeyboardEvent,
   lazy,
   type MouseEvent,
   memo,
   type PointerEvent,
   type ReactElement,
+  type ReactNode,
   type RefObject,
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { HexColorInput, HexColorPicker } from "react-colorful";
 import { Button } from "#/components/ui/button";
-import { ButtonGroup } from "#/components/ui/button-group";
+import { ButtonGroup, ButtonGroupSeparator } from "#/components/ui/button-group";
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+} from "#/components/ui/carousel";
 import {
   Empty,
   EmptyDescription,
@@ -27,11 +39,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
+import { Kbd } from "#/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/board/note-content";
 import { useBoardStore } from "#/features/board/useBoardStore";
 import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
+import { Field, FieldLabel } from "../../../components/ui/field";
 
 const RichTextEditor = lazy(() =>
   import("#/features/board/note/rich-text-editor").then((module) => ({
@@ -43,37 +57,27 @@ type TooltipRender = Exclude<
   NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
   ReactElement
 >;
-type PopoverRender = Exclude<
+type PopoverTriggerRender = Exclude<
   NonNullable<ComponentProps<typeof PopoverTrigger>["render"]>,
   ReactElement
 >;
-
 const TONE_STYLES: Record<NodeTone, string> = {
   paper: "border-line bg-paper-raised text-ink",
-  mineral: "border-mineral/45 bg-mineral/12 text-ink",
-  clay: "border-clay/45 bg-clay/12 text-ink",
-  citron: "border-ink/20 bg-citron/35 text-ink",
+  mineral: "border-mineral/45 bg-[#E5EFEC] text-ink",
+  clay: "border-clay/45 bg-[#F3E4E1] text-ink",
+  citron: "border-ink/20 bg-[#F1F0D5] text-ink",
 };
 
-const TONE_SWATCH_STYLES: Record<NodeTone, string> = {
-  paper: "bg-paper-raised border-line",
-  mineral: "bg-mineral border-deep-mineral",
-  clay: "bg-clay border-ink/25",
-  citron: "bg-citron border-ink/25",
-};
-
-const renderResizeOptionsTrigger: PopoverRender = (props) => (
-  <Button
-    {...props}
-    type="button"
-    size="icon-lg"
-    variant="ghost"
-    className="size-11"
-    aria-label="Resize options"
-  >
-    <DotsGrid3x3 aria-hidden="true" />
-  </Button>
-);
+const NOTE_COLOR_PRESETS = [
+  { name: "Mist", color: "#E5EFEC" },
+  { name: "Sky", color: "#E4EDF4" },
+  { name: "Lilac", color: "#EEE7F0" },
+  { name: "Rose", color: "#F3E4E1" },
+  { name: "Apricot", color: "#F4E9D9" },
+  { name: "Sage", color: "#E8EDDA" },
+  { name: "Oat", color: "#EEE9DA" },
+] as const;
+const NOTE_TOOLBAR_CAROUSEL_OPTIONS = { align: "end" as const, dragFree: true };
 
 interface NoteProps {
   nodeId: string;
@@ -110,6 +114,8 @@ const NoteCard = memo(function NoteCard({
   const nodeId = node.id;
   const isSelected = useBoardStore((state) => state.selectedNodeId === nodeId);
   const isEditing = useBoardStore((state) => state.editingNodeId === nodeId);
+  const [isHovered, setIsHovered] = useState(false);
+  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectNode = useBoardStore((state) => state.selectNode);
   const setEditingNode = useBoardStore((state) => state.setEditingNode);
   const setActiveTool = useBoardStore((state) => state.setActiveTool);
@@ -120,6 +126,42 @@ const NoteCard = memo(function NoteCard({
   const moveNode = useBoardStore((state) => state.moveNode);
   const resizeNode = useBoardStore((state) => state.resizeNode);
   const updateNodeContent = useBoardStore((state) => state.updateNodeContent);
+  const handlePointerEnterCard = useCallback((event: PointerEvent<HTMLElement>) => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    if (event.pointerType === "mouse") setIsHovered(true);
+  }, []);
+  const handlePointerLeaveCard = useCallback(() => {
+    hoverTimeout.current = setTimeout(() => setIsHovered(false), 180);
+  }, []);
+  const handleToolbarPointerEnter = useCallback(() => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    setIsHovered(true);
+  }, []);
+  const handleCardFocus = useCallback(() => setIsHovered(true), []);
+  const handleCardBlur = useCallback((event: FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsHovered(false);
+  }, []);
+  useEffect(
+    () => () => {
+      if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (!isEditing) return;
+    const dimensions = {
+      width: Math.max(MIN_NOTE_DIMENSIONS.width, node.dimensions.width),
+      height: Math.max(MIN_NOTE_DIMENSIONS.height, node.dimensions.height),
+    };
+    if (
+      dimensions.width === node.dimensions.width &&
+      dimensions.height === node.dimensions.height
+    ) {
+      return;
+    }
+    resizeNode(node.id, dimensions);
+  }, [isEditing, node.dimensions.height, node.dimensions.width, node.id, resizeNode]);
 
   // Remember the pointer's location and where it grabbed the card. That keeps
   // the same part of the card under the pointer throughout the drag.
@@ -422,7 +464,7 @@ const NoteCard = memo(function NoteCard({
   );
   const renderResizeHandle: TooltipRender = useCallback(
     (props) => (
-      <button
+      <Button
         {...props}
         type="button"
         aria-label="Resize note"
@@ -432,12 +474,21 @@ const NoteCard = memo(function NoteCard({
         onPointerUp={handleResizePointerEnd}
         onPointerCancel={handleResizePointerEnd}
         onKeyDown={handleResizeKeyDown}
-        className="border-line bg-paper-raised text-muted hover:text-ink focus-visible:outline-mineral z-20 col-start-1 row-start-1 mr-1.5 mb-1.5 grid size-11 cursor-nwse-resize touch-none place-items-center self-end justify-self-end rounded-xs border shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2"
+        size="icon-sm"
+        variant="outline"
+        data-selected={isSelected}
+        className="note-controls z-30 translate-x-1/2 translate-y-1/2 cursor-nwse-resize touch-none self-end justify-self-end"
       >
-        <DotsGrid3x3 aria-hidden="true" className="text-[10px] leading-none" />
-      </button>
+        <DotsGrid3x3 aria-hidden="true" />
+      </Button>
     ),
-    [handleResizeKeyDown, handleResizePointerDown, handleResizePointerEnd, handleResizePointerMove],
+    [
+      handleResizeKeyDown,
+      handleResizePointerDown,
+      handleResizePointerEnd,
+      handleResizePointerMove,
+      isSelected,
+    ],
   );
 
   const handleDoubleClick = useCallback(
@@ -460,26 +511,32 @@ const NoteCard = memo(function NoteCard({
   const sanitizedContent = useMemo(() => sanitizeNoteContent(node.content), [node.content]);
   const isContentEmpty = sanitizedContent.replace(/<[^>]*>/g, "").trim().length === 0;
   const style = useMemo(
-    () => ({
-      position: "absolute" as const,
-      left: 0,
-      top: 0,
-      width: node.dimensions.width,
-      minHeight: node.dimensions.height,
-      transform: `translate3d(${node.position.x}px, ${node.position.y}px, 0)`,
-      pointerEvents: "auto" as const,
-      // Let nearby notes remain visible when the moving card passes over them.
-      opacity: isDragging ? 0.78 : 1,
-      // Raise the selected card so its floating color and delete buttons stay clickable.
-      zIndex: isSelected ? 1 : 0,
-    }),
+    () =>
+      ({
+        position: "absolute" as const,
+        left: 0,
+        top: 0,
+        width: node.dimensions.width,
+        minHeight: node.dimensions.height,
+        transform: `translate3d(${node.position.x}px, ${node.position.y}px, 0)`,
+        pointerEvents: "auto" as const,
+        ...(node.color && { backgroundColor: node.color }),
+        ...(node.color && {
+          color: noteForeground(node.color),
+          "--note-foreground": noteForeground(node.color),
+        }),
+        opacity: 1,
+        zIndex: isDragging ? 3 : isSelected || isHovered ? 2 : 0,
+      }) satisfies CSSProperties,
     [
       isDragging,
+      isHovered,
       isSelected,
       node.dimensions.height,
       node.dimensions.width,
       node.position.x,
       node.position.y,
+      node.color,
     ],
   );
 
@@ -487,63 +544,47 @@ const NoteCard = memo(function NoteCard({
     <article
       aria-label="Note"
       data-board-note
+      onPointerEnter={handlePointerEnterCard}
+      onPointerLeave={handlePointerLeaveCard}
+      onFocusCapture={handleCardFocus}
+      onBlurCapture={handleCardBlur}
       style={style}
       className={cn(
         // The button, content and toolbar share one grid cell. This stacks them
         // without leaving gaps around the card for pointer events to fall through.
-        "group grid grid-cols-1 grid-rows-1 rounded-sm border transition-shadow select-none",
+        "group grid min-w-0 grid-cols-1 rounded-sm border transition-shadow select-none *:[grid-area:1/1]",
         TONE_STYLES[node.tone],
-        isEditing &&
-          "border-line bg-paper-raised ring-ink/5 p-0 shadow-[0_18px_48px_rgb(24_38_43/18%)] ring-1",
+        isEditing && "border-line ring-ink/5 p-0 shadow-[0_18px_48px_rgb(24_38_43/18%)] ring-1",
         isSelected ? "ring-clay ring-offset-paper ring-2 ring-offset-1" : "hover:border-mineral",
       )}
     >
-      <button
-        type="button"
-        aria-label="Move note"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onDoubleClick={handleDoubleClick}
-        onKeyDown={handleMoveKeyDown}
-        className={cn(
-          "z-0 col-start-1 row-start-1 min-h-full w-full rounded-sm border-0 bg-transparent p-0",
-          !isEditing && activeTool !== "connect" && canEdit && "cursor-grab active:cursor-grabbing",
-          isEditing && canEdit && "cursor-text",
-          !isEditing && activeTool === "connect" && canEdit && "cursor-crosshair",
-          !canEdit && "cursor-default",
-        )}
-      />
-
       {/* The controls stay above the card but inside its raised stacking layer. */}
       {canEdit && (
         <NoteToolbar
           nodeId={node.id}
           tone={node.tone}
+          color={node.color}
           onConnect={handleConnect}
-          onResizeBy={resizeBy}
-          className="z-30 col-start-1 row-start-1 -translate-y-full self-start"
+          onPointerEnter={handleToolbarPointerEnter}
+          isHovered={isHovered}
         />
       )}
 
       {isEditing ? (
-        <div className="z-10 col-start-1 row-start-1">
-          <Suspense fallback={null}>
-            <RichTextEditor
-              slateId={node.slateId}
-              nodeId={node.id}
-              content={node.content}
-              onChange={handleContentChange}
-              onBlur={handleEditorBlur}
-              onEscape={handleEditorEscape}
-            />
-          </Suspense>
-        </div>
+        <Suspense fallback={null}>
+          <RichTextEditor
+            slateId={node.slateId}
+            nodeId={node.id}
+            content={node.content}
+            onChange={handleContentChange}
+            onBlur={handleEditorBlur}
+            onEscape={handleEditorEscape}
+          />
+        </Suspense>
       ) : (
-        <div className="text-ink pointer-events-none z-10 col-start-1 row-start-1 p-3.5 text-sm/relaxed">
+        <div className="pointer-events-none z-10 p-3.5 text-sm/relaxed">
           {isContentEmpty ? (
-            <Empty className="pointer-events-none col-start-1 row-start-1 min-h-0 gap-2 border-0 bg-transparent px-3 py-2">
+            <Empty className="pointer-events-none min-h-0 gap-2 border-0 bg-transparent px-3 py-2">
               <EmptyHeader className="gap-1.5">
                 <EmptyMedia variant="icon" className="mb-0 size-8">
                   <Text aria-hidden="true" />
@@ -559,7 +600,31 @@ const NoteCard = memo(function NoteCard({
           )}
         </div>
       )}
-      {canEdit && isSelected && !isEditing && (
+
+      {!isEditing && (
+        <button
+          type="button"
+          aria-label="Move note"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onDoubleClick={handleDoubleClick}
+          onKeyDown={handleMoveKeyDown}
+          className={cn(
+            "size-full rounded-[inherit] border-0 bg-transparent p-0",
+            !isEditing &&
+              activeTool !== "connect" &&
+              canEdit &&
+              "cursor-grab active:cursor-grabbing",
+            isEditing && canEdit && "cursor-text",
+            !isEditing && activeTool === "connect" && canEdit && "cursor-crosshair",
+            !canEdit && "cursor-default",
+          )}
+        />
+      )}
+
+      {canEdit && !isEditing && (
         <Tooltip>
           <TooltipTrigger render={renderResizeHandle} />
           <TooltipContent>Drag or use the arrow keys to resize the note.</TooltipContent>
@@ -591,95 +656,258 @@ function edgePanVelocity(position: number, start: number, end: number): number {
 function NoteToolbar({
   nodeId,
   tone,
+  color,
   onConnect,
-  onResizeBy,
-  className,
+  onPointerEnter,
+  isHovered,
 }: {
   nodeId: string;
   tone: NodeTone;
+  color?: string | undefined;
   onConnect: () => void;
-  onResizeBy: (delta: { width?: number; height?: number }) => void;
-  className: string;
+  onPointerEnter: () => void;
+  isHovered: boolean;
 }) {
   const isSelected = useBoardStore((state) => state.selectedNodeId === nodeId);
-  const handleDecreaseSize = useCallback(
-    () => onResizeBy({ width: -24, height: -24 }),
-    [onResizeBy],
-  );
-  const handleIncreaseSize = useCallback(() => onResizeBy({ width: 24, height: 24 }), [onResizeBy]);
   const updateNodeTone = useBoardStore((state) => state.updateNodeTone);
+  const updateNodeColor = useBoardStore((state) => state.updateNodeColor);
   const requestDeleteNode = useBoardStore((state) => state.requestDeleteNode);
-  const stopPointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+  const stopPointerDown = useCallback((event: PointerEvent<HTMLFieldSetElement>) => {
     // Clicking the color controls should never start dragging the card below them.
     event.stopPropagation();
   }, []);
   const handleDelete = useCallback(() => requestDeleteNode(nodeId), [nodeId, requestDeleteNode]);
-
-  if (!isSelected) return null;
-
-  return (
-    <div
-      onPointerDown={stopPointerDown}
-      className={cn(
-        "border-line bg-paper-raised shadow-ink/15 pointer-events-auto z-30 flex w-fit items-center gap-1.5 rounded-sm border px-2 py-1 shadow-md",
-        className,
-      )}
-    >
-      <ButtonGroup aria-label="Note tone" className="gap-1">
-        {NODE_TONES.map((toneOption) => (
-          <ToneButton
-            key={toneOption}
-            nodeId={nodeId}
-            tone={toneOption}
-            selected={tone === toneOption}
-            onSelect={updateNodeTone}
-          />
-        ))}
-      </ButtonGroup>
-      <button
+  const handleCustomColorChange = useCallback(
+    (nextColor: string) => updateNodeColor(nodeId, nextColor),
+    [nodeId, updateNodeColor],
+  );
+  const renderPaletteButton: PopoverTriggerRender = useCallback(
+    (props) => (
+      <Button {...props} type="button" aria-label="Choose note color" variant="ghost" size="icon">
+        <Palette aria-hidden="true" />
+      </Button>
+    ),
+    [],
+  );
+  const renderPaletteTrigger: TooltipRender = useCallback(
+    (props) => <PopoverTrigger {...props} render={renderPaletteButton} />,
+    [renderPaletteButton],
+  );
+  const renderConnectButton: TooltipRender = useCallback(
+    (props) => (
+      <Button
+        {...props}
         type="button"
         aria-label="Connect from this note"
-        title="Connect from this note (C)"
         onClick={onConnect}
-        className="text-muted hover:bg-mineral/15 hover:text-mineral-dark focus-visible:outline-mineral grid size-11 cursor-pointer place-items-center rounded-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1"
+        size="icon"
+        variant="ghost"
       >
         <Link className="size-4" aria-hidden="true" />
-      </button>
-      <Popover>
-        <PopoverTrigger render={renderResizeOptionsTrigger} />
-        <PopoverContent side="top" align="start" className="w-auto flex-row gap-1 p-1.5">
-          <Button
-            type="button"
-            size="icon-lg"
-            variant="ghost"
-            className="size-11"
-            aria-label="Decrease note width and height"
-            onClick={handleDecreaseSize}
-          >
-            <Minus aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            size="icon-lg"
-            variant="ghost"
-            className="size-11"
-            aria-label="Increase note width and height"
-            onClick={handleIncreaseSize}
-          >
-            <Plus aria-hidden="true" />
-          </Button>
-        </PopoverContent>
-      </Popover>
-      <span aria-hidden="true" className="bg-line mx-0.5 h-3.5 w-px" />
-      <button
+      </Button>
+    ),
+    [onConnect],
+  );
+  const renderDeleteButton: TooltipRender = useCallback(
+    (props) => (
+      <Button
+        {...props}
         type="button"
         aria-label="Delete note"
         onClick={handleDelete}
-        className="text-muted hover:bg-clay/15 hover:text-clay-dark focus-visible:outline-mineral grid size-11 cursor-pointer place-items-center rounded-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1"
+        size="icon"
+        variant="ghost"
+        className="text-muted hover:bg-clay/15 hover:text-clay-dark focus-visible:outline-mineral"
       >
         <Trash className="size-3.5" strokeWidth={1.75} />
-      </button>
-    </div>
+      </Button>
+    ),
+    [handleDelete],
+  );
+
+  return (
+    <Carousel
+      opts={NOTE_TOOLBAR_CAROUSEL_OPTIONS}
+      data-selected={isSelected}
+      data-hovered={isHovered}
+      onPointerEnter={onPointerEnter}
+      className="note-controls border-line bg-paper-raised shadow-ink/15 z-30 -mt-2 -translate-y-full self-start justify-self-end rounded-sm border p-1 shadow-md"
+    >
+      <CarouselContent>
+        <CarouselItem className="basis-auto">
+          <ButtonGroup
+            data-selected={isSelected}
+            onPointerDown={stopPointerDown}
+            className="items-center gap-1.5"
+          >
+            <Popover>
+              <Tooltip>
+                <TooltipTrigger render={renderPaletteTrigger} />
+                <TooltipContent>Choose note color</TooltipContent>
+              </Tooltip>
+              <PopoverContent side="bottom" align="end" className="w-72 p-3">
+                <div className="space-y-2.5">
+                  <ColorSection title="Slate tones">
+                    {NODE_TONES.map((toneOption) => (
+                      <ToneButton
+                        key={toneOption}
+                        nodeId={nodeId}
+                        tone={toneOption}
+                        selected={!color && tone === toneOption}
+                        onSelect={updateNodeTone}
+                      />
+                    ))}
+                  </ColorSection>
+                  <ColorSection title="Presets">
+                    {NOTE_COLOR_PRESETS.map((preset) => (
+                      <PresetColorButton
+                        key={preset.name}
+                        preset={preset}
+                        selected={color?.toLowerCase() === preset.color.toLowerCase()}
+                        onSelect={handleCustomColorChange}
+                      />
+                    ))}
+                  </ColorSection>
+                  <NoteColorPicker
+                    key={`${nodeId}-${color ?? tone}`}
+                    nodeId={nodeId}
+                    color={color ?? TONE_SWATCH_HEX[tone]}
+                    onChange={handleCustomColorChange}
+                  />
+                </div>
+              </PopoverContent>
+            </Popover>
+            <Tooltip>
+              <TooltipTrigger render={renderConnectButton} />
+              <TooltipContent>
+                Connect from this note <Kbd>C</Kbd>
+              </TooltipContent>
+            </Tooltip>
+            <ButtonGroupSeparator />
+            <Tooltip>
+              <TooltipTrigger render={renderDeleteButton} />
+              <TooltipContent>
+                Delete note <Kbd>Del</Kbd>
+              </TooltipContent>
+            </Tooltip>
+          </ButtonGroup>
+        </CarouselItem>
+      </CarouselContent>
+      <CarouselPrevious className="inset-y-auto top-1/2 left-0 size-6 -translate-y-1/2 border-0 shadow-none" />
+      <CarouselNext className="inset-y-auto top-1/2 right-0 size-6 -translate-y-1/2 border-0 shadow-none" />
+    </Carousel>
+  );
+}
+
+function NoteColorPicker({
+  nodeId,
+  color,
+  onChange,
+}: {
+  nodeId: string;
+  color: string;
+  onChange: (color: string) => void;
+}) {
+  const [draftColor, setDraftColor] = useState(color);
+  const handleColorChange = useCallback((nextColor: string) => setDraftColor(nextColor), []);
+  const commitColor = useCallback((nextColor: string) => onChange(nextColor), [onChange]);
+  const commitHexColor = useCallback(() => onChange(draftColor), [draftColor, onChange]);
+
+  return (
+    <Field className="border-line space-y-2 border-t pt-2.5">
+      <div className="flex items-center justify-between">
+        <FieldLabel htmlFor={`custom-note-color-${nodeId}`} className="text-muted text-xs">
+          Custom color
+        </FieldLabel>
+        <HexColorInput
+          id={`custom-note-color-${nodeId}`}
+          color={draftColor}
+          prefixed
+          onChange={handleColorChange}
+          onBlur={commitHexColor}
+          aria-label={`Custom color hex value for note ${nodeId}`}
+          className="border-line bg-paper-raised text-ink focus-visible:outline-mineral h-7 w-24 rounded-sm border px-2 font-mono text-[11px] uppercase focus-visible:outline-2"
+        />
+      </div>
+      <HexColorPicker
+        color={draftColor}
+        onChange={handleColorChange}
+        onChangeEnd={commitColor}
+        aria-label={`Custom color picker for note ${nodeId}`}
+        className="note-react-colorful"
+      />
+    </Field>
+  );
+}
+
+function noteForeground(hexColor: string) {
+  const channels = hexColor.match(/[\da-f]{2}/gi)?.map((value) => Number.parseInt(value, 16) / 255);
+  if (channels?.length !== 3) return "var(--color-ink)";
+  const [red, green, blue] = channels.map((channel) => {
+    const value = channel ?? 0;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0);
+  const darkContrast = (luminance + 0.05) / 0.05;
+  const lightContrast = 1.05 / (luminance + 0.05);
+  return lightContrast > darkContrast ? "#FAF7EF" : "#18262B";
+}
+
+function PresetColorButton({
+  preset,
+  selected,
+  onSelect,
+}: {
+  preset: (typeof NOTE_COLOR_PRESETS)[number];
+  selected: boolean;
+  onSelect: (color: string) => void;
+}) {
+  const handleClick = useCallback(() => onSelect(preset.color), [onSelect, preset.color]);
+  const swatchStyle = useMemo(() => ({ backgroundColor: preset.color }), [preset.color]);
+  const renderPresetButton: TooltipRender = useCallback(
+    (props) => (
+      <Button
+        {...props}
+        type="button"
+        aria-label={`Set note color to ${preset.name}`}
+        aria-pressed={selected}
+        onClick={handleClick}
+        size="icon"
+        variant="ghost"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "border-ink/20 size-3/5 rounded-[inherit] border",
+            selected && "ring-ink ring-1 ring-offset-1",
+          )}
+          style={swatchStyle}
+        />
+      </Button>
+    ),
+    [handleClick, preset.name, selected, swatchStyle],
+  );
+  return (
+    <Tooltip>
+      <TooltipTrigger render={renderPresetButton} />
+      <TooltipContent>{preset.name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+const TONE_SWATCH_HEX: Record<NodeTone, string> = {
+  paper: "#faf7ef",
+  mineral: "#E5EFEC",
+  clay: "#F3E4E1",
+  citron: "#F1F0D5",
+};
+
+function ColorSection({ children, title }: { children: ReactNode; title: string }) {
+  return (
+    <section>
+      <h3 className="text-muted mb-1 text-[11px] font-medium">{title}</h3>
+      <div className="flex flex-wrap gap-0.5">{children}</div>
+    </section>
   );
 }
 
@@ -695,26 +923,36 @@ function ToneButton({
   onSelect: (nodeId: string, tone: NodeTone) => void;
 }) {
   const handleClick = useCallback(() => onSelect(nodeId, tone), [nodeId, onSelect, tone]);
+  const swatchStyle = useMemo(() => ({ backgroundColor: TONE_SWATCH_HEX[tone] }), [tone]);
+  const renderToneButton: TooltipRender = useCallback(
+    (props) => (
+      <Button
+        {...props}
+        type="button"
+        aria-label={`Set note tone to ${tone}`}
+        aria-pressed={selected}
+        onClick={handleClick}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "border-ink/20 size-3/5 rounded-[inherit] border transition-transform",
+            selected && "ring-ink ring-offset-paper-raised ring-1 ring-offset-1",
+          )}
+          style={swatchStyle}
+        />
+      </Button>
+    ),
+    [handleClick, selected, swatchStyle, tone],
+  );
 
   return (
-    <button
-      type="button"
-      aria-label={`Set note tone to ${tone}`}
-      aria-pressed={selected}
-      onClick={handleClick}
-      className={cn(
-        "focus-visible:outline-mineral grid size-11 cursor-pointer place-items-center rounded-xs focus-visible:outline-2 focus-visible:outline-offset-1",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-4 rounded-xs border transition-transform",
-          TONE_SWATCH_STYLES[tone],
-          selected && "ring-ink ring-offset-paper-raised ring-1 ring-offset-1",
-        )}
-      />
-    </button>
+    <Tooltip>
+      <TooltipTrigger render={renderToneButton} />
+      <TooltipContent>Set note tone to {tone}</TooltipContent>
+    </Tooltip>
   );
 }
 

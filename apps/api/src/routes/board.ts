@@ -1,9 +1,9 @@
 import {
   CanvasEdgeSchema,
   CanvasNodeSchema,
-  DimensionsSchema,
   MAX_EDGE_LABEL_LENGTH,
   NodeToneSchema,
+  NoteDimensionsInputSchema,
 } from "@slate/shared";
 import { Router } from "express";
 import { Types } from "mongoose";
@@ -30,6 +30,7 @@ const Change = z.discriminatedUnion("kind", [
     mutationId: z.string().min(1).optional(),
     node: CanvasNodeSchema.omit({ version: true, updatedAt: true }).extend({
       id: z.string().refine(Types.ObjectId.isValid),
+      dimensions: NoteDimensionsInputSchema,
     }),
   }),
   z.object({
@@ -41,8 +42,13 @@ const Change = z.discriminatedUnion("kind", [
       .object({
         content: z.string().optional(),
         tone: NodeToneSchema.optional(),
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .nullable()
+          .optional(),
         position: z.object({ x: z.number(), y: z.number() }).optional(),
-        dimensions: DimensionsSchema.optional(),
+        dimensions: NoteDimensionsInputSchema.optional(),
       })
       .refine((value) => Object.keys(value).length > 0),
   }),
@@ -305,6 +311,7 @@ boardRouter.post(
           position: body.node.position,
           dimensions: body.node.dimensions,
           tone: body.node.tone,
+          ...(body.node.color && { color: body.node.color }),
           votes: [],
           version: 0,
           updatedBy: actor.id,
@@ -317,6 +324,7 @@ boardRouter.post(
           position: created.position,
           dimensions: created.dimensions,
           tone: created.tone,
+          ...(created.color && { color: created.color }),
           votes: created.votes,
           version: created.version,
           updatedAt: created.updatedAt.toISOString(),
@@ -363,7 +371,7 @@ boardRouter.post(
         const action =
           body.changes.content !== undefined
             ? "note.edited"
-            : body.changes.tone !== undefined
+            : body.changes.tone !== undefined || body.changes.color !== undefined
               ? "note.tone_changed"
               : body.changes.position !== undefined
                 ? "note.moved"
@@ -380,12 +388,14 @@ boardRouter.post(
           content: before.content,
           position: before.position,
           tone: before.tone,
+          ...(before.color && { color: before.color }),
           dimensions: before.dimensions,
         };
         const afterSnapshot = {
           content: changed.content,
           position: changed.position,
           tone: changed.tone,
+          ...(changed.color && { color: changed.color }),
           dimensions: changed.dimensions,
         };
         await clearRedoHistory(slateId);
@@ -435,6 +445,7 @@ boardRouter.post(
         position: deleted.position,
         dimensions: deleted.dimensions,
         tone: deleted.tone,
+        ...(deleted.color && { color: deleted.color }),
         votes: deleted.votes,
         version: deleted.version,
         updatedAt: deleted.updatedAt.toISOString(),

@@ -17,13 +17,19 @@ export const PointSchema = z.object({
 
 export type Point = z.infer<typeof PointSchema>;
 
-// Width and height use the same minimum as the note editor.
+// Canvas snapshots also accept dimensions saved before the editor minimum grew.
 export const DimensionsSchema = z.object({
-  width: z.number().min(MIN_NOTE_DIMENSIONS.width),
-  height: z.number().min(MIN_NOTE_DIMENSIONS.height),
+  // Preserve historical saved notes; new size changes use NoteDimensionsInputSchema.
+  width: z.number().min(160),
+  height: z.number().min(110),
 });
 
 export type Dimensions = z.infer<typeof DimensionsSchema>;
+
+export const NoteDimensionsInputSchema = z.object({
+  width: z.number().min(MIN_NOTE_DIMENSIONS.width),
+  height: z.number().min(MIN_NOTE_DIMENSIONS.height),
+});
 
 export const NodeToneSchema = z.enum(NODE_TONES);
 
@@ -38,6 +44,10 @@ export const CanvasNodeSchema = z.object({
   position: PointSchema,
   dimensions: DimensionsSchema,
   tone: NodeToneSchema,
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
   votes: z.array(z.string()),
   version: z.number().int().nonnegative(),
   updatedAt: z.iso.datetime(),
@@ -173,6 +183,7 @@ export const BoardMutationSchema = z.discriminatedUnion("entity", [
         kind: z.literal("create"),
         node: CanvasNodeSchema.omit({ version: true, updatedAt: true }).extend({
           id: z.string().min(1),
+          dimensions: NoteDimensionsInputSchema,
         }),
       }),
       z.object({
@@ -183,8 +194,13 @@ export const BoardMutationSchema = z.discriminatedUnion("entity", [
           .object({
             content: z.string().optional(),
             tone: NodeToneSchema.optional(),
+            color: z
+              .string()
+              .regex(/^#[0-9a-fA-F]{6}$/)
+              .nullable()
+              .optional(),
             position: PointSchema.optional(),
-            dimensions: DimensionsSchema.optional(),
+            dimensions: NoteDimensionsInputSchema.optional(),
           })
           .refine((value) => Object.keys(value).length > 0),
       }),
@@ -222,6 +238,10 @@ export const SlateSummarySchema = SlateMetaSchema.extend({
       position: PointSchema,
       dimensions: DimensionsSchema,
       tone: NodeToneSchema,
+      color: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional(),
     }),
   ),
 });

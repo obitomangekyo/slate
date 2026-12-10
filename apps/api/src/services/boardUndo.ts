@@ -14,6 +14,11 @@ import { CanvasNodeModel } from "#/models/node";
 const UndoSnapshot = z.object({
   content: z.string(),
   tone: NodeToneSchema,
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional(),
   position: z.object({ x: z.number(), y: z.number() }),
   dimensions: z.object({ width: z.number(), height: z.number() }).optional(),
 });
@@ -161,6 +166,7 @@ export async function undoBoardActivity(
       position: snapshot.position,
       dimensions: snapshot.dimensions ?? DEFAULT_NOTE_DIMENSIONS,
       tone: snapshot.tone,
+      ...(snapshot.color && { color: snapshot.color }),
       votes: snapshot.votes,
       version: snapshot.version + 1,
       updatedBy: actor.id,
@@ -314,6 +320,7 @@ function changedFields(before: z.infer<typeof UndoSnapshot>, after: z.infer<type
   return {
     ...(before.content !== after.content && { content: before.content }),
     ...(before.tone !== after.tone && { tone: before.tone }),
+    ...(before.color !== after.color && { color: before.color ?? null }),
     ...((before.position.x !== after.position.x || before.position.y !== after.position.y) && {
       position: before.position,
     }),
@@ -330,6 +337,7 @@ function snapshotMatches(
   node: {
     content: string;
     tone: string;
+    color?: string | null;
     position?: { x: number; y: number } | null;
     dimensions?: { width: number; height: number } | null;
   },
@@ -339,6 +347,7 @@ function snapshotMatches(
   return (
     node.content === snapshot.content &&
     node.tone === snapshot.tone &&
+    (node.color ?? undefined) === (snapshot.color ?? undefined) &&
     node.position.x === snapshot.position.x &&
     node.position.y === snapshot.position.y &&
     (!snapshot.dimensions ||
@@ -351,6 +360,7 @@ function changedValuesStillMatch(
   node: {
     content: string;
     tone: string;
+    color?: string | null;
     position?: { x: number; y: number } | null;
     dimensions?: { width: number; height: number } | null;
   },
@@ -360,6 +370,8 @@ function changedValuesStillMatch(
   if (!node.position) return false;
   if (before.content !== after.content && node.content !== after.content) return false;
   if (before.tone !== after.tone && node.tone !== after.tone) return false;
+  if (before.color !== after.color && (node.color ?? undefined) !== (after.color ?? undefined))
+    return false;
   if (
     (before.position.x !== after.position.x || before.position.y !== after.position.y) &&
     (node.position.x !== after.position.x || node.position.y !== after.position.y)
@@ -381,12 +393,14 @@ function changedValuesStillMatch(
 function snapshotFor(node: {
   content: string;
   tone: string;
+  color?: string | null;
   position?: { x: number; y: number } | null;
   dimensions?: { width: number; height: number } | null;
 }) {
   return {
     content: node.content,
     tone: node.tone,
+    color: node.color ?? undefined,
     position: node.position,
     dimensions: node.dimensions,
   };
@@ -400,6 +414,7 @@ function fullSnapshot(node: {
   position?: { x: number; y: number } | null;
   dimensions?: { width: number; height: number } | null;
   tone: "citron" | "clay" | "mineral" | "paper";
+  color?: string | null;
   votes: string[];
   version: number;
   updatedAt: Date;
@@ -412,6 +427,7 @@ function fullSnapshot(node: {
     position: node.position,
     dimensions: node.dimensions,
     tone: node.tone,
+    ...(node.color && { color: node.color }),
     votes: node.votes,
     version: node.version,
     updatedAt: node.updatedAt.toISOString(),
@@ -426,6 +442,7 @@ function toCanvasNode(node: {
   position?: { x: number; y: number } | null;
   dimensions?: { width: number; height: number } | null;
   tone: "citron" | "clay" | "mineral" | "paper";
+  color?: string | null;
   votes: string[];
   version: number;
   updatedAt: Date;
@@ -438,6 +455,7 @@ function toCanvasNode(node: {
     position: node.position,
     dimensions: node.dimensions,
     tone: node.tone,
+    ...(node.color && { color: node.color }),
     votes: node.votes,
     version: node.version,
     updatedAt: node.updatedAt.toISOString(),
