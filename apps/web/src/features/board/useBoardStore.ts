@@ -77,6 +77,7 @@ interface BoardState {
   finishSyncOperation: () => void;
   setHasQueuedChanges: (hasQueuedChanges: boolean) => void;
   updateNodeTone: (nodeId: string, tone: NodeTone) => void;
+  updateNodeColor: (nodeId: string, color: string | null) => void;
   resizeNode: (nodeId: string, dimensions: Dimensions) => void;
   setNodeServerVersion: (nodeId: string, version: number, updatedAt: string) => void;
   markNodeSaved: (nodeId: string) => void;
@@ -482,8 +483,21 @@ export const useBoardStore = create<BoardState>((set, get) => ({
           [nodeId]: {
             ...existing,
             tone,
+            color: undefined,
             updatedAt: new Date().toISOString(),
           },
+        },
+      };
+    }),
+
+  updateNodeColor: (nodeId, color) =>
+    set((state) => {
+      const existing = state.nodes[nodeId];
+      if (!existing) return state;
+      return {
+        nodes: {
+          ...state.nodes,
+          [nodeId]: { ...existing, color: color ?? undefined, updatedAt: new Date().toISOString() },
         },
       };
     }),

@@ -152,6 +152,7 @@ function getNodeChanges(node?: CanvasNode, before?: CanvasNode) {
   const changes = {
     ...(node.content !== before?.content && { content: node.content }),
     ...(node.tone !== before?.tone && { tone: node.tone }),
+    ...(node.color !== before?.color && { color: node.color ?? null }),
     ...((node.position.x !== before?.position.x || node.position.y !== before?.position.y) && {
       position: node.position,
     }),

@@ -4,17 +4,14 @@ export const NODE_TONES = ["paper", "mineral", "clay", "citron"] as const;
 export const COLLABORATOR_ROLES = ["editor", "viewer"] as const;
 export type CollaboratorRole = (typeof COLLABORATOR_ROLES)[number];
 
-// Note size is shared so the browser and API apply the same starting size.
-export const DEFAULT_NOTE_DIMENSIONS = {
-  width: 240,
+// Notes stay at least as large as the rich-text editor's fixed content area.
+export const MIN_NOTE_DIMENSIONS = {
+  width: 328,
   height: 160,
 } as const;
 
-// Notes cannot be resized below this size in either client or stored data.
-export const MIN_NOTE_DIMENSIONS = {
-  width: 160,
-  height: 110,
-} as const;
+// New notes use the same size enforced by resize and edit operations.
+export const DEFAULT_NOTE_DIMENSIONS = MIN_NOTE_DIMENSIONS;
 
 // Keep editable text short while allowing its serialized rich text markup through the API.
 export const MAX_NOTE_TEXT_LENGTH = 2_000;

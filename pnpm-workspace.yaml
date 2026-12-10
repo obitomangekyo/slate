@@ -4,6 +4,7 @@ packages:
 allowBuilds:
   esbuild: true
   lefthook: true
+  lightningcss: true
 permissions:
   "@tanstack/devtools-vite":
     skills: true

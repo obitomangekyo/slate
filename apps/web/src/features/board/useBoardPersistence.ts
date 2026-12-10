@@ -171,6 +171,7 @@ export function useBoardPersistence(slateId: string, actorId: string | null, can
           saved &&
           saved.content === node.content &&
           saved.tone === node.tone &&
+          saved.color === node.color &&
           saved.position.x === node.position.x &&
           saved.position.y === node.position.y &&
           saved.dimensions.width === node.dimensions.width &&

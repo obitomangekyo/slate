@@ -99,10 +99,12 @@ function Carousel({
 
   useEffect(() => {
     if (!api) return;
+    const initialSync = requestAnimationFrame(() => onSelect(api));
     api.on("reInit", onSelect);
     api.on("select", onSelect);
 
     return () => {
+      cancelAnimationFrame(initialSync);
       api?.off("reInit", onSelect);
       api?.off("select", onSelect);
     };
@@ -128,6 +130,7 @@ function Carousel({
         onKeyDownCapture={handleKeyDown}
         className={cn("relative", className)}
         data-slot="carousel"
+        data-can-scroll={canScrollPrev || canScrollNext}
         {...props}
       >
         {children}
@@ -174,6 +177,8 @@ function CarouselPrevious({
 }: ComponentProps<typeof Button>) {
   const { orientation, scrollPrev, canScrollPrev } = useCarousel();
 
+  if (!canScrollPrev) return null;
+
   return (
     <Button
       data-slot="carousel-previous"
@@ -186,7 +191,6 @@ function CarouselPrevious({
           : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
         className,
       )}
-      disabled={!canScrollPrev}
       onClick={scrollPrev}
       {...props}
     >
@@ -204,6 +208,8 @@ function CarouselNext({
 }: ComponentProps<typeof Button>) {
   const { orientation, scrollNext, canScrollNext } = useCarousel();
 
+  if (!canScrollNext) return null;
+
   return (
     <Button
       data-slot="carousel-next"
@@ -216,7 +222,6 @@ function CarouselNext({
           : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
         className,
       )}
-      disabled={!canScrollNext}
       onClick={scrollNext}
       {...props}
     >

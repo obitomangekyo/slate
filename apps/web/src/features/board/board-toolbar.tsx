@@ -2,8 +2,14 @@ import { Link, Minus, Plus } from "iconoir-react";
 import { useCallback, useMemo } from "react";
 import { Button } from "#/components/ui/button";
 import { ButtonGroup, ButtonGroupSeparator } from "#/components/ui/button-group";
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+} from "#/components/ui/carousel";
 import { Kbd } from "#/components/ui/kbd";
-import { ScrollArea, type ScrollBarOrientation } from "#/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { BoardActivityPopover } from "#/features/board/board-activity-popover";
 import { BoardPresence } from "#/features/board/board-presence";
@@ -11,7 +17,7 @@ import { BoardSyncIndicator } from "#/features/board/board-sync-indicator";
 import { useBoardStore } from "#/features/board/useBoardStore";
 import type { SlatePresence } from "#/lib/board-socket";
 
-const TOOLBAR_SCROLLBARS: ScrollBarOrientation[] = ["horizontal"];
+const TOOLBAR_CAROUSEL_OPTIONS = { align: "start" as const, dragFree: true };
 
 // Keep the board's everyday tools and its shared activity trail together in one floating dock.
 export function BoardToolbar({
@@ -166,24 +172,27 @@ export function BoardToolbar({
   );
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-      <ScrollArea
-        scrollbars={TOOLBAR_SCROLLBARS}
-        className="bg-paper-raised border-line pointer-events-auto flex w-fit max-w-full rounded-sm border p-1.5 shadow-lg"
+    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 container mx-auto flex justify-center px-4">
+      <Carousel
+        opts={TOOLBAR_CAROUSEL_OPTIONS}
+        className="board-toolbar-carousel bg-paper-raised border-line pointer-events-auto w-fit max-w-full rounded-sm border p-1.5 shadow-lg"
       >
-        <div className="flex w-max min-w-max flex-1 items-center gap-1 rounded-xs">
-          {canEdit && (
-            <>
-              <BoardSyncIndicator />
+        <CarouselContent className="ml-0 items-center gap-1">
+          {/* <CarouselItem className="basis-auto w-screen" /> */}
+          <CarouselItem className="flex basis-auto items-center gap-1 pl-0">
+            {canEdit && (
+              <>
+                <BoardSyncIndicator />
+                <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
+              </>
+            )}
+            <BoardPresence users={presenceUsers} actorId={actorId} />
+            {hasOtherCollaborators && (
               <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
-            </>
-          )}
-          <BoardPresence users={presenceUsers} actorId={actorId} />
-          {hasOtherCollaborators && (
-            <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
-          )}
+            )}
+          </CarouselItem>
           {canEdit && (
-            <>
+            <CarouselItem className="flex basis-auto items-center gap-1 pl-0">
               <ButtonGroup aria-label="Board editing tools" className="gap-1">
                 <Tooltip>
                   <TooltipTrigger render={selectTrigger} />
@@ -223,40 +232,43 @@ export function BoardToolbar({
                 </Tooltip>
               </ButtonGroup>
               <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
-            </>
+            </CarouselItem>
           )}
           {canViewHistory && (
-            <>
+            <CarouselItem className="flex basis-auto items-center gap-1 pl-0">
               <BoardActivityPopover slateId={slateId} />
-              <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
-            </>
+            </CarouselItem>
           )}
 
-          <ButtonGroup aria-label="Canvas zoom" className="gap-0">
-            <Tooltip>
-              <TooltipTrigger render={zoomOutTrigger} />
-              <TooltipContent>
-                Zoom out <Kbd>Ctrl/Cmd</Kbd>
-                <Kbd>-</Kbd>
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger render={resetZoomTrigger} />
-              <TooltipContent>
-                Reset zoom <Kbd>Ctrl/Cmd</Kbd>
-                <Kbd>0</Kbd>
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger render={zoomInTrigger} />
-              <TooltipContent>
-                Zoom in <Kbd>Ctrl/Cmd</Kbd>
-                <Kbd>=</Kbd>
-              </TooltipContent>
-            </Tooltip>
-          </ButtonGroup>
-        </div>
-      </ScrollArea>
+          <CarouselItem className="basis-auto pl-0">
+            <ButtonGroup aria-label="Canvas zoom" className="gap-0">
+              <Tooltip>
+                <TooltipTrigger render={zoomOutTrigger} />
+                <TooltipContent>
+                  Zoom out <Kbd>Ctrl/Cmd</Kbd>
+                  <Kbd>-</Kbd>
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger render={resetZoomTrigger} />
+                <TooltipContent>
+                  Reset zoom <Kbd>Ctrl/Cmd</Kbd>
+                  <Kbd>0</Kbd>
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger render={zoomInTrigger} />
+                <TooltipContent>
+                  Zoom in <Kbd>Ctrl/Cmd</Kbd>
+                  <Kbd>=</Kbd>
+                </TooltipContent>
+              </Tooltip>
+            </ButtonGroup>
+          </CarouselItem>
+        </CarouselContent>
+        <CarouselPrevious className="inset-y-auto top-1/2 left-1 z-10 -translate-y-1/2" />
+        <CarouselNext className="inset-y-auto top-1/2 right-1 z-10 -translate-y-1/2" />
+      </Carousel>
     </div>
   );
 }
