@@ -105,6 +105,7 @@ export {
   InviteSlateCollaboratorSchema,
   InviteSlateCollaboratorsInputSchema,
   NodeToneSchema,
+  NoteDimensionsInputSchema,
   PointSchema,
   SlateDetailSchema,
   SlateMetaSchema,

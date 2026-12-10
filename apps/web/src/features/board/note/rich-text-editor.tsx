@@ -25,10 +25,19 @@ import {
   useState,
 } from "react";
 import * as Y from "yjs";
+import { ButtonGroup, ButtonGroupSeparator } from "#/components/ui/button-group";
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+} from "#/components/ui/carousel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME } from "#/features/board/note-content";
 import { useBoardStore } from "#/features/board/useBoardStore";
 import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
+import { Button } from "../../../components/ui/button";
 
 type TooltipRender = Exclude<
   NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
@@ -53,6 +62,8 @@ interface RichTextEditorProps {
 }
 
 const SERVER_UPDATE_ORIGIN = {};
+const EDITOR_CAROUSEL_OPTIONS = { align: "start" as const, dragFree: true };
+const NOOP = () => undefined;
 
 export function RichTextEditor({
   slateId,
@@ -159,14 +170,14 @@ export function RichTextEditor({
   }, [document, isPersisted, nodeId, onChange, setNodeCollaborating, slateId]);
 
   if (!isPersisted) {
-    return <output className="text-muted px-4 pt-16 text-sm">Saving this note…</output>;
+    return <EditorLoadingState label="Setting your note in place" />;
   }
 
   if (!isReady) {
-    return (
-      <output className="text-muted px-4 pt-16 text-sm">
-        {connectionError ?? "Connecting to shared note..."}
-      </output>
+    return connectionError ? (
+      <output className="text-muted min-h-36 px-4 pt-16 text-sm">{connectionError}</output>
+    ) : (
+      <EditorLoadingState label="Opening the shared page" />
     );
   }
 
@@ -181,6 +192,29 @@ export function RichTextEditor({
       onBlur={onBlur}
       onEscape={onEscape}
     />
+  );
+}
+
+function EditorLoadingState({ label }: { label: string }) {
+  return (
+    <output
+      aria-live="polite"
+      className="bg-paper-raised grid min-h-36 min-w-0 grid-cols-1 rounded-md p-4 *:[grid-area:1/1]"
+    >
+      <div aria-hidden="true" className="flex flex-col gap-3 self-center">
+        <span className="flex items-center gap-2.5">
+          <span className="note-loading-mark border-mineral/30 bg-mineral/10 grid size-7 place-items-center rounded-full border">
+            <span className="bg-mineral size-2 rounded-full" />
+          </span>
+          <span className="flex flex-col gap-1.5">
+            <span className="bg-line/55 h-2 w-32 rounded-full" />
+            <span className="bg-line/30 h-1.5 w-20 rounded-full" />
+          </span>
+        </span>
+        <span className="bg-line/30 ml-9 h-1.5 w-40 rounded-full" />
+      </div>
+      <span className="text-muted z-10 self-end text-right text-[10px]">{label}</span>
+    </output>
   );
 }
 
@@ -209,6 +243,9 @@ function ConnectedRichTextEditor({
   const deferredFullSyncRef = useRef(false);
   const closeAfterSyncRef = useRef(false);
   const onBlurRef = useRef(onBlur);
+  const editorSurfaceRef = useRef<HTMLDivElement>(null);
+  const surfacePointerInteractionRef = useRef(false);
+  const surfacePointerResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flushPendingUpdates = useCallback(
     async (forceFullState = false, sourceEditor?: { getHTML: () => string }) => {
@@ -287,6 +324,7 @@ function ConnectedRichTextEditor({
       isMountedRef.current = false;
       if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      if (surfacePointerResetRef.current) clearTimeout(surfacePointerResetRef.current);
     };
   }, []);
 
@@ -298,18 +336,31 @@ function ConnectedRichTextEditor({
     },
     [onChange, scheduleFlush],
   );
-  const handleBlur = useCallback(() => {
-    const currentEditor = editorRef.current;
-    if (!currentEditor) {
-      onBlur();
-      return;
-    }
-    // Keep the note's seed lease and retry loop alive until MongoDB has
-    // acknowledged the final full-state snapshot. Unmounting immediately here
-    // can release the lease while the server is still applying that update.
-    closeAfterSyncRef.current = true;
-    flushPendingUpdates(true, currentEditor);
-  }, [flushPendingUpdates, onBlur]);
+  const handleBlur = useCallback(
+    ({ event }: { event: globalThis.FocusEvent }) => {
+      if (surfacePointerInteractionRef.current) return;
+      if (editorSurfaceRef.current?.contains(event.relatedTarget as Node | null)) return;
+      const currentEditor = editorRef.current;
+      if (!currentEditor) {
+        onBlur();
+        return;
+      }
+      // Keep the note's seed lease and retry loop alive until MongoDB has
+      // acknowledged the final full-state snapshot. Unmounting immediately here
+      // can release the lease while the server is still applying that update.
+      closeAfterSyncRef.current = true;
+      flushPendingUpdates(true, currentEditor);
+    },
+    [flushPendingUpdates, onBlur],
+  );
+  const handleSurfacePointerDown = useCallback(() => {
+    surfacePointerInteractionRef.current = true;
+    if (surfacePointerResetRef.current) clearTimeout(surfacePointerResetRef.current);
+    surfacePointerResetRef.current = setTimeout(() => {
+      surfacePointerInteractionRef.current = false;
+      surfacePointerResetRef.current = null;
+    }, 0);
+  }, []);
   const keepEditorFocus = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     // Keep the text selection in place while a formatting button is clicked.
     event.preventDefault();
@@ -331,7 +382,7 @@ function ConnectedRichTextEditor({
       attributes: {
         "aria-label": "Note content",
         class: cn(
-          "note-rich-text-editor text-ink min-h-36 w-full px-4 pt-16 pb-10 text-sm/relaxed outline-none select-text",
+          "note-rich-text-editor size-full min-w-0 px-4 pt-16 pb-10 text-sm/relaxed outline-none select-text",
           NOTE_CONTENT_CLASS_NAME,
         ),
       },
@@ -416,90 +467,138 @@ function ConnectedRichTextEditor({
   return (
     // Stack the editor, floating controls and counter in one grid cell. The
     // raised-paper fill stays opaque over the canvas dots.
-    <div className="bg-paper-raised z-10 col-start-1 row-start-1 grid grid-cols-1 grid-rows-1 overflow-visible rounded-md">
-      <EditorContent editor={editor} className="col-start-1 row-start-1 min-h-36" />
+    <div
+      ref={editorSurfaceRef}
+      onPointerDownCapture={handleSurfacePointerDown}
+      className="isolate grid min-h-36 min-w-0 grid-cols-1 overflow-visible rounded-md *:[grid-area:1/1]"
+    >
+      <EditorContent editor={editor} className="z-0 min-h-36 max-w-full min-w-0" />
 
-      <div
-        role="toolbar"
-        aria-label="Note formatting"
-        className="border-line bg-paper-raised z-20 col-start-1 row-start-1 m-2 flex h-fit w-max max-w-[calc(100vw-1rem)] items-center justify-between gap-2 overflow-x-auto rounded-lg border p-1.5 shadow-[0_6px_18px_rgb(24_38_43/12%)]"
+      <Carousel
+        opts={EDITOR_CAROUSEL_OPTIONS}
+        className="border-line bg-paper-raised z-10 mx-auto mt-2 w-[calc(100%-1rem)] max-w-[calc(100%-1rem)] min-w-0 self-start rounded-lg border shadow-[0_6px_18px_rgb(24_38_43/12%)]"
       >
-        <div className="flex min-w-0 items-center gap-1">
-          <div className="bg-paper flex items-center gap-0.5 rounded-md p-0.5">
-            <EditorToolButton
-              label="Heading"
-              active={editor.isActive("heading", { level: 2 })}
-              onMouseDown={keepEditorFocus}
-              onClick={handleHeading}
-            >
-              <Text />
-            </EditorToolButton>
-            <span aria-hidden="true" className="bg-line mx-0.5 h-4 w-px" />
-            <EditorToolButton
-              label="Bold"
-              active={editor.isActive("bold")}
-              onMouseDown={keepEditorFocus}
-              onClick={handleBold}
-            >
-              <Bold />
-            </EditorToolButton>
-            <EditorToolButton
-              label="Italic"
-              active={editor.isActive("italic")}
-              onMouseDown={keepEditorFocus}
-              onClick={handleItalic}
-            >
-              <Italic />
-            </EditorToolButton>
-            <EditorToolButton
-              label="Strikethrough"
-              active={editor.isActive("strike")}
-              onMouseDown={keepEditorFocus}
-              onClick={handleStrike}
-            >
-              <Strikethrough />
-            </EditorToolButton>
-            <span aria-hidden="true" className="bg-line mx-0.5 h-4 w-px" />
-            <EditorToolButton
-              label="Bulleted list"
-              active={editor.isActive("bulletList")}
-              onMouseDown={keepEditorFocus}
-              onClick={handleBulletList}
-            >
-              <ListSelect />
-            </EditorToolButton>
-            <EditorToolButton
-              label="Numbered list"
-              active={editor.isActive("orderedList")}
-              onMouseDown={keepEditorFocus}
-              onClick={handleOrderedList}
-            >
-              <List />
-            </EditorToolButton>
-          </div>
-        </div>
+        <CarouselContent
+          role="toolbar"
+          aria-label="Note formatting"
+          className="items-center gap-1 px-9 py-1.5"
+        >
+          <CarouselItem className="basis-auto pl-0">
+            <ButtonGroup className="bg-paper flex items-center gap-0.5 rounded-md p-0.5 *:shrink-0">
+              <EditorToolButton
+                label="Heading"
+                active={editor.isActive("heading", { level: 2 })}
+                onMouseDown={keepEditorFocus}
+                onClick={handleHeading}
+              >
+                <Text />
+              </EditorToolButton>
+              <ButtonGroupSeparator orientation="vertical" />
+              <EditorToolButton
+                label="Bold"
+                active={editor.isActive("bold")}
+                onMouseDown={keepEditorFocus}
+                onClick={handleBold}
+              >
+                <Bold />
+              </EditorToolButton>
+              <EditorToolButton
+                label="Italic"
+                active={editor.isActive("italic")}
+                onMouseDown={keepEditorFocus}
+                onClick={handleItalic}
+              >
+                <Italic />
+              </EditorToolButton>
+              <EditorToolButton
+                label="Strikethrough"
+                active={editor.isActive("strike")}
+                onMouseDown={keepEditorFocus}
+                onClick={handleStrike}
+              >
+                <Strikethrough />
+              </EditorToolButton>
+              <ButtonGroupSeparator orientation="vertical" />
+              <EditorToolButton
+                label="Bulleted list"
+                active={editor.isActive("bulletList")}
+                onMouseDown={keepEditorFocus}
+                onClick={handleBulletList}
+              >
+                <ListSelect />
+              </EditorToolButton>
+              <EditorToolButton
+                label="Numbered list"
+                active={editor.isActive("orderedList")}
+                onMouseDown={keepEditorFocus}
+                onClick={handleOrderedList}
+              >
+                <List />
+              </EditorToolButton>
+            </ButtonGroup>
+          </CarouselItem>
+          <CarouselItem className="basis-auto pl-0">
+            <ButtonGroup>
+              <EditorToolButton
+                label="Undo"
+                disabled={!editor.can().undo()}
+                onMouseDown={keepEditorFocus}
+                onClick={handleUndo}
+              >
+                <UndoAction />
+              </EditorToolButton>
+              <EditorToolButton
+                label="Redo"
+                disabled={!editor.can().redo()}
+                onMouseDown={keepEditorFocus}
+                onClick={handleRedo}
+              >
+                <RedoAction />
+              </EditorToolButton>
+            </ButtonGroup>
+          </CarouselItem>
+          <CarouselItem className="basis-auto pl-0">
+            <ButtonGroup aria-label="More formatting options">
+              <EditorToolButton
+                label="Quote preview"
+                disabled
+                onMouseDown={keepEditorFocus}
+                onClick={NOOP}
+              >
+                <Text />
+              </EditorToolButton>
+              <EditorToolButton
+                label="Code preview"
+                disabled
+                onMouseDown={keepEditorFocus}
+                onClick={NOOP}
+              >
+                <Text />
+              </EditorToolButton>
+              <EditorToolButton
+                label="Insert preview"
+                disabled
+                onMouseDown={keepEditorFocus}
+                onClick={NOOP}
+              >
+                <Text />
+              </EditorToolButton>
+              <EditorToolButton
+                label="Clear formatting preview"
+                disabled
+                onMouseDown={keepEditorFocus}
+                onClick={NOOP}
+              >
+                <Text />
+              </EditorToolButton>
+            </ButtonGroup>
+          </CarouselItem>
+        </CarouselContent>
+        <CarouselPrevious className="inset-y-auto top-1/2 left-1 z-10 -translate-y-1/2" />
+        <CarouselNext className="inset-y-auto top-1/2 right-1 z-10 -translate-y-1/2" />
+      </Carousel>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <EditorToolButton
-            label="Undo"
-            disabled={!editor.can().undo()}
-            onMouseDown={keepEditorFocus}
-            onClick={handleUndo}
-          >
-            <UndoAction />
-          </EditorToolButton>
-          <EditorToolButton
-            label="Redo"
-            disabled={!editor.can().redo()}
-            onMouseDown={keepEditorFocus}
-            onClick={handleRedo}
-          >
-            <RedoAction />
-          </EditorToolButton>
-        </div>
-      </div>
-
-      <span className="border-line bg-paper-raised text-muted z-20 col-start-1 row-start-1 mr-2 mb-2 flex h-fit items-center gap-1.5 self-end justify-self-end rounded-full border px-2.5 py-1 text-[10px] tabular-nums shadow-sm">
+      <span className="border-line bg-paper-raised text-muted z-10 mr-2 mb-2 flex h-fit items-center gap-1.5 self-end justify-self-end rounded-full border px-2.5 py-1 text-[10px] tabular-nums shadow-sm">
         <span aria-hidden="true" className="bg-mineral size-1.5 rounded-full" />
         {characterCount.toLocaleString()} / {MAX_NOTE_TEXT_LENGTH.toLocaleString()}
       </span>
@@ -560,7 +659,7 @@ function EditorToolButton({
 }) {
   const renderTooltipButton: TooltipRender = useCallback(
     (props) => (
-      <button
+      <Button
         {...props}
         type="button"
         aria-label={label}
@@ -568,8 +667,9 @@ function EditorToolButton({
         disabled={disabled}
         onMouseDown={onMouseDown}
         onClick={onClick}
+        variant="ghost"
+        size="icon"
         className={cn(
-          "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-sm transition-colors [&_svg]:size-4",
           active
             ? "bg-mineral/15 text-mineral-dark"
             : "text-muted hover:bg-paper-raised hover:text-ink",
@@ -577,7 +677,7 @@ function EditorToolButton({
         )}
       >
         {children}
-      </button>
+      </Button>
     ),
     [active, children, disabled, label, onClick, onMouseDown],
   );

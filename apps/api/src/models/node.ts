@@ -1,9 +1,4 @@
-import {
-  DEFAULT_NOTE_DIMENSIONS,
-  MAX_NOTE_CONTENT_LENGTH,
-  MIN_NOTE_DIMENSIONS,
-  NODE_TONES,
-} from "@slate/shared";
+import { DEFAULT_NOTE_DIMENSIONS, MAX_NOTE_CONTENT_LENGTH, NODE_TONES } from "@slate/shared";
 import { type InferSchemaType, model, Schema } from "mongoose";
 import { baseSchemaOptions } from "#/models/__base";
 
@@ -31,17 +26,18 @@ const nodeSchema = new Schema(
       width: {
         type: Number,
         required: true,
-        min: MIN_NOTE_DIMENSIONS.width,
+        min: 160,
         default: DEFAULT_NOTE_DIMENSIONS.width,
       },
       height: {
         type: Number,
         required: true,
-        min: MIN_NOTE_DIMENSIONS.height,
+        min: 110,
         default: DEFAULT_NOTE_DIMENSIONS.height,
       },
     },
     tone: { type: String, enum: NODE_TONES, default: "paper", required: true },
+    color: { type: String, match: /^#[0-9a-fA-F]{6}$/ },
     // A vote is represented by the ID of the user who cast it.
     votes: { type: [String], default: [] },
     // Incremented by update code to identify which saved version a client has seen.

@@ -101,6 +101,7 @@ function SlatePreviewNote({
       top: node.position.y - boardBounds.y,
       width: node.dimensions.width,
       height: node.dimensions.height,
+      ...(node.color && { backgroundColor: node.color }),
     }),
     [
       boardBounds.x,
@@ -109,6 +110,7 @@ function SlatePreviewNote({
       node.dimensions.width,
       node.position.x,
       node.position.y,
+      node.color,
     ],
   );
   const content = useMemo(() => sanitizeNoteContent(node.content), [node.content]);
@@ -130,9 +132,9 @@ function SlatePreviewNote({
 
 const NOTE_PREVIEW_TONES = {
   paper: "border-line bg-paper-raised text-ink",
-  mineral: "border-mineral/45 bg-mineral/12 text-ink",
-  clay: "border-clay/45 bg-clay/12 text-ink",
-  citron: "border-ink/20 bg-citron/35 text-ink",
+  mineral: "border-mineral/45 bg-[#E5EFEC] text-ink",
+  clay: "border-clay/45 bg-[#F3E4E1] text-ink",
+  citron: "border-ink/20 bg-[#F1F0D5] text-ink",
 } as const;
 
 const EMPTY_PRESENCE: SlatePresence["users"] = [];
@@ -265,7 +267,7 @@ export function RecentSlateCard({
         aria-pressed={slate.starred}
         disabled={starMutation.isPending}
         onClick={toggleStar}
-        className="bg-paper-raised/95 absolute mt-2 mr-2 self-start justify-self-end rounded-full shadow-sm"
+        className="bg-paper-raised/95 mt-2 mr-2 self-start justify-self-end rounded-full shadow-sm"
       >
         <Star className={cn({ "fill-citron text-citron-dark": slate.starred })} />
       </Button>
