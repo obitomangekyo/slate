@@ -6,12 +6,16 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { cn } from "cn";
 import {
   Bold,
+  Code,
   Italic,
   List,
   ListSelect,
+  Minus,
+  Quote,
   RedoAction,
   Strikethrough,
   Text,
+  TextSquare,
   UndoAction,
 } from "iconoir-react";
 import {
@@ -25,6 +29,7 @@ import {
   useState,
 } from "react";
 import * as Y from "yjs";
+import { Button } from "#/components/ui/button";
 import { ButtonGroup, ButtonGroupSeparator } from "#/components/ui/button-group";
 import {
   Carousel,
@@ -37,7 +42,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip
 import { NOTE_CONTENT_CLASS_NAME } from "#/features/board/note-content";
 import { useBoardStore } from "#/features/board/useBoardStore";
 import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
-import { Button } from "../../../components/ui/button";
 
 type TooltipRender = Exclude<
   NonNullable<ComponentProps<typeof TooltipTrigger>["render"]>,
@@ -63,7 +67,6 @@ interface RichTextEditorProps {
 
 const SERVER_UPDATE_ORIGIN = {};
 const EDITOR_CAROUSEL_OPTIONS = { align: "start" as const, dragFree: true };
-const NOOP = () => undefined;
 
 export function RichTextEditor({
   slateId,
@@ -459,6 +462,19 @@ function ConnectedRichTextEditor({
   );
   const handleUndo = useCallback(() => editor?.chain().focus().undo().run(), [editor]);
   const handleRedo = useCallback(() => editor?.chain().focus().redo().run(), [editor]);
+  const handleQuote = useCallback(() => editor?.chain().focus().toggleBlockquote().run(), [editor]);
+  const handleCodeBlock = useCallback(
+    () => editor?.chain().focus().toggleCodeBlock().run(),
+    [editor],
+  );
+  const handleInsertDivider = useCallback(
+    () => editor?.chain().focus().setHorizontalRule().run(),
+    [editor],
+  );
+  const handleClearFormatting = useCallback(
+    () => editor?.chain().focus().unsetAllMarks().clearNodes().run(),
+    [editor],
+  );
 
   if (!editor) return null;
 
@@ -559,37 +575,29 @@ function ConnectedRichTextEditor({
           </CarouselItem>
           <CarouselItem className="basis-auto pl-0">
             <ButtonGroup aria-label="More formatting options">
-              <EditorToolButton
-                label="Quote preview"
-                disabled
-                onMouseDown={keepEditorFocus}
-                onClick={NOOP}
-              >
-                <Text />
+              <EditorToolButton label="Quote" onMouseDown={keepEditorFocus} onClick={handleQuote}>
+                <Quote />
               </EditorToolButton>
               <EditorToolButton
-                label="Code preview"
-                disabled
+                label="Code block"
                 onMouseDown={keepEditorFocus}
-                onClick={NOOP}
+                onClick={handleCodeBlock}
               >
-                <Text />
+                <Code />
               </EditorToolButton>
               <EditorToolButton
-                label="Insert preview"
-                disabled
+                label="Insert divider"
                 onMouseDown={keepEditorFocus}
-                onClick={NOOP}
+                onClick={handleInsertDivider}
               >
-                <Text />
+                <Minus />
               </EditorToolButton>
               <EditorToolButton
-                label="Clear formatting preview"
-                disabled
+                label="Clear formatting"
                 onMouseDown={keepEditorFocus}
-                onClick={NOOP}
+                onClick={handleClearFormatting}
               >
-                <Text />
+                <TextSquare />
               </EditorToolButton>
             </ButtonGroup>
           </CarouselItem>

@@ -1,7 +1,7 @@
 import { type CanvasNode, MIN_NOTE_DIMENSIONS, NODE_TONES, type NodeTone } from "@slate/shared";
 import { cn } from "cn";
 import parse from "html-react-parser";
-import { DotsGrid3x3, Link, Palette, Text, Trash } from "iconoir-react";
+import { Check, DotsGrid3x3, Link, Palette, Plus, Text, Trash } from "iconoir-react";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -39,13 +39,14 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "#/components/ui/empty";
+import { Field, FieldLabel } from "#/components/ui/field";
 import { Kbd } from "#/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
+import { toastManager } from "#/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/board/note-content";
 import { useBoardStore } from "#/features/board/useBoardStore";
 import { boardSocket, SOCKET_EVENTS } from "#/lib/board-socket";
-import { Field, FieldLabel } from "../../../components/ui/field";
 
 const RichTextEditor = lazy(() =>
   import("#/features/board/note/rich-text-editor").then((module) => ({
@@ -85,6 +86,7 @@ interface NoteProps {
   viewportRef: RefObject<HTMLDivElement | null>;
   panCameraByScreenDistance: (x: number, y: number) => void;
   canEdit: boolean;
+  actorId: string | null;
   flushPendingChanges: () => Promise<boolean>;
   pendingEdgeSourceId: string | null;
 }
@@ -100,6 +102,7 @@ const NoteCard = memo(function NoteCard({
   viewportRef,
   panCameraByScreenDistance,
   canEdit,
+  actorId,
   flushPendingChanges,
   pendingEdgeSourceId,
 }: {
@@ -108,6 +111,7 @@ const NoteCard = memo(function NoteCard({
   viewportRef: NoteProps["viewportRef"];
   panCameraByScreenDistance: NoteProps["panCameraByScreenDistance"];
   canEdit: boolean;
+  actorId: string | null;
   flushPendingChanges: () => Promise<boolean>;
   pendingEdgeSourceId: string | null;
 }) {
@@ -126,6 +130,8 @@ const NoteCard = memo(function NoteCard({
   const moveNode = useBoardStore((state) => state.moveNode);
   const resizeNode = useBoardStore((state) => state.resizeNode);
   const updateNodeContent = useBoardStore((state) => state.updateNodeContent);
+  const setNodeVotes = useBoardStore((state) => state.setNodeVotes);
+  const [votePending, setVotePending] = useState(false);
   const handlePointerEnterCard = useCallback((event: PointerEvent<HTMLElement>) => {
     if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
     if (event.pointerType === "mouse") setIsHovered(true);
@@ -508,6 +514,47 @@ const NoteCard = memo(function NoteCard({
     if (useBoardStore.getState().editingNodeId === node.id) setEditingNode(null);
   }, [node.id, setEditingNode]);
   const handleEditorEscape = useCallback(() => setActiveTool("select"), [setActiveTool]);
+  const hasVoted = Boolean(actorId && node.votes.includes(actorId));
+  const handleVote = useCallback(async () => {
+    if (!actorId || votePending) return;
+    const previousVotes = useBoardStore.getState().nodes[node.id]?.votes ?? node.votes;
+    const nextVoted = !previousVotes.includes(actorId);
+    setVotePending(true);
+    setNodeVotes(
+      node.id,
+      nextVoted ? [...previousVotes, actorId] : previousVotes.filter((id) => id !== actorId),
+    );
+    try {
+      const result = await boardSocket.timeout(10_000).emitWithAck(SOCKET_EVENTS.BOARD_VOTE, {
+        slateId: node.slateId,
+        nodeId: node.id,
+        voted: nextVoted,
+      });
+      if (!result.ok) throw new Error(result.error.message);
+      setNodeVotes(node.id, result.data.votes);
+    } catch (error) {
+      const currentVotes = useBoardStore.getState().nodes[node.id]?.votes ?? [];
+      setNodeVotes(
+        node.id,
+        nextVoted
+          ? currentVotes.filter((id) => id !== actorId)
+          : currentVotes.includes(actorId)
+            ? currentVotes
+            : [...currentVotes, actorId],
+      );
+      toastManager.add({
+        type: "error",
+        title: "Could not save your vote",
+        description:
+          error instanceof Error ? error.message : "Try again when the board reconnects.",
+      });
+    } finally {
+      setVotePending(false);
+    }
+  }, [actorId, node.id, node.slateId, node.votes, setNodeVotes, votePending]);
+  const handleVotePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+  }, []);
   const sanitizedContent = useMemo(() => sanitizeNoteContent(node.content), [node.content]);
   const isContentEmpty = sanitizedContent.replace(/<[^>]*>/g, "").trim().length === 0;
   const style = useMemo(
@@ -629,6 +676,69 @@ const NoteCard = memo(function NoteCard({
           <TooltipTrigger render={renderResizeHandle} />
           <TooltipContent>Drag or use the arrow keys to resize the note.</TooltipContent>
         </Tooltip>
+      )}
+      {!isEditing && (actorId || node.votes.length > 0) && (
+        <div
+          onPointerDown={handleVotePointerDown}
+          className={cn(
+            "-mb-1 -ml-1 -translate-x-full translate-y-full self-end justify-self-start transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] will-change-auto",
+            isHovered || isSelected
+              ? "translate-y-[calc(100%+(--spacing(0.5)))] rotate-0"
+              : "-rotate-2",
+          )}
+        >
+          <button
+            type="button"
+            disabled={!actorId || votePending}
+            aria-label={`${node.votes.length} votes — ${hasVoted ? "remove your vote" : "add your vote"}`}
+            aria-pressed={hasVoted}
+            onClick={handleVote}
+            className={cn(
+              "group/vote border-ink/20 text-ink bg-citron relative inline-flex min-h-7 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border px-2.5 py-1 text-xs font-semibold tabular-nums shadow-[0_2px_0_rgb(24_38_43/14%),0_5px_12px_rgb(24_38_43/10%)] transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] will-change-auto hover:-translate-y-0.5 hover:bg-[#dcdda0] hover:shadow-[0_3px_0_rgb(24_38_43/12%),0_8px_18px_rgb(24_38_43/16%)] active:translate-y-0 active:scale-95 disabled:cursor-default disabled:opacity-80",
+            )}
+          >
+            {node.votes.length > 0 && (
+              <span aria-hidden="true" className="flex items-center gap-0.5">
+                {node.votes.slice(0, 5).map((voteId) => (
+                  <span
+                    key={voteId}
+                    className={cn(
+                      "bg-ink size-1.5 rounded-full transition-transform duration-300",
+                      (isHovered || isSelected) && "scale-110",
+                    )}
+                  />
+                ))}
+              </span>
+            )}
+            {node.votes.length > 0 ? (
+              <span>{node.votes.length}</span>
+            ) : (
+              <span aria-hidden="true" className="relative flex size-3 items-center justify-center">
+                <span className="bg-ink size-1.5 rounded-full" />
+                <Plus
+                  className="text-ink absolute -right-1 -bottom-0.5 size-2.5"
+                  strokeWidth={2.5}
+                />
+              </span>
+            )}
+            {actorId && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5 overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+                  "max-w-0 opacity-0 group-hover/vote:ml-0.5 group-hover/vote:max-w-14 group-hover/vote:opacity-100 group-focus-visible/vote:ml-0.5 group-focus-visible/vote:max-w-14 group-focus-visible/vote:opacity-100",
+                  (isHovered || isSelected) && "ml-0.5 max-w-14 opacity-100",
+                )}
+              >
+                {hasVoted ? (
+                  <Check aria-hidden="true" className="size-3" />
+                ) : (
+                  <Plus aria-hidden="true" className="size-3" />
+                )}
+                <span>{hasVoted ? "Voted" : "Vote"}</span>
+              </span>
+            )}
+          </button>
+        </div>
       )}
     </article>
   );
