@@ -99,6 +99,13 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
     },
     [queryClient, slateId],
   );
+  const applyBoardVotes = useCallback(
+    (message: { slateId: string; nodeId: string; votes: string[] }) => {
+      if (message.slateId === slateId)
+        useBoardStore.getState().setNodeVotes(message.nodeId, message.votes);
+    },
+    [slateId],
+  );
 
   useEffect(() => {
     let isJoined = false;
@@ -153,6 +160,7 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
     boardSocket.on(SOCKET_EVENTS.BOARD_CHANGED, refreshBoardQueries);
     boardSocket.on(SOCKET_EVENTS.BOARD_PRESENCE, updatePresence);
     boardSocket.on(SOCKET_EVENTS.BOARD_MUTATION_APPLIED, applyBoardMutation);
+    boardSocket.on(SOCKET_EVENTS.BOARD_VOTES_UPDATED, applyBoardVotes);
     boardSocket.on(SOCKET_EVENTS.BOARD_PREVIEW, applyBoardPreview);
     boardSocket.on(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, applyNoteCollaboration);
     if (boardSocket.connected) joinBoard();
@@ -167,6 +175,7 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
       boardSocket.off(SOCKET_EVENTS.BOARD_CHANGED, refreshBoardQueries);
       boardSocket.off(SOCKET_EVENTS.BOARD_PRESENCE, updatePresence);
       boardSocket.off(SOCKET_EVENTS.BOARD_MUTATION_APPLIED, applyBoardMutation);
+      boardSocket.off(SOCKET_EVENTS.BOARD_VOTES_UPDATED, applyBoardVotes);
       boardSocket.off(SOCKET_EVENTS.BOARD_PREVIEW, applyBoardPreview);
       boardSocket.off(SOCKET_EVENTS.NOTE_COLLABORATION_UPDATE, applyNoteCollaboration);
       boardSocket.emit(SOCKET_EVENTS.BOARD_LEAVE, slateId);
@@ -175,6 +184,7 @@ export function useBoardRealtime(slateId: string, actorId: string | null) {
   }, [
     actorId,
     applyBoardMutation,
+    applyBoardVotes,
     applyBoardPreview,
     applyNoteCollaboration,
     refreshBoardQueries,

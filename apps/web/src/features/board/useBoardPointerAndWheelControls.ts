@@ -56,7 +56,9 @@ export function useBoardPointerAndWheelControls({
       // Buttons and text fields belong to notes, not to the draggable background.
       if (
         target instanceof Element &&
-        target.closest('button, input, textarea, select, [contenteditable="true"]')
+        target.closest(
+          '[data-board-note], [data-prevent-board-pan], button, input, textarea, select, [contenteditable="true"]',
+        )
       ) {
         return;
       }

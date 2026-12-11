@@ -13,6 +13,7 @@ import { useBoardEdgePersistence } from "./useBoardEdgePersistence";
 import { useBoardHistoryActions } from "./useBoardHistoryActions";
 import { BoardKeyboardActions } from "./useBoardKeyboardActions";
 import { useBoardKeyboardZoom } from "./useBoardKeyboardZoom";
+import { useBoardOrganizationActions } from "./useBoardOrganizationActions";
 import { useBoardPersistence } from "./useBoardPersistence";
 import { useBoardPointerAndWheelControls } from "./useBoardPointerAndWheelControls";
 import { useBoardRealtime } from "./useBoardRealtime";
@@ -66,6 +67,7 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
     zoomByMultiplierTowardScreenPoint,
     zoomByMultiplierTowardCanvasCenter,
     resetCamera,
+    frameWorldRect,
     screenToWorld,
   } = useBoardCamera({
     dotGridCanvasRef,
@@ -91,6 +93,21 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
     () => zoomByMultiplierTowardCanvasCenter(1 / 1.2),
     [zoomByMultiplierTowardCanvasCenter],
   );
+  const frameAllNotes = useCallback(() => {
+    const allNotes = Object.values(useBoardStore.getState().nodes);
+    if (allNotes.length === 0) {
+      resetCamera();
+      return;
+    }
+    frameWorldRect({
+      minX: Math.min(...allNotes.map((note) => note.position.x)),
+      minY: Math.min(...allNotes.map((note) => note.position.y)),
+      maxX: Math.max(...allNotes.map((note) => note.position.x + note.dimensions.width)),
+      maxY: Math.max(...allNotes.map((note) => note.position.y + note.dimensions.height)),
+    });
+  }, [frameWorldRect, resetCamera]);
+  const { alignNotes, groupNotesByTone, summarizeNotes, exportNotes } =
+    useBoardOrganizationActions(slateId);
 
   useEffect(() => {
     // A board switch starts clean; ordinary refreshes merge newer collaborator edits in place.
@@ -177,6 +194,7 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
               viewportRef={boardViewportRef}
               panCameraByScreenDistance={panCameraByScreenDistance}
               canEdit={canEdit}
+              actorId={actorId}
               flushPendingChanges={flushPendingChanges}
               pendingEdgeSourceId={pendingEdgeSourceId}
             />
@@ -191,6 +209,11 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
         canViewHistory={canViewHistory}
         onUndoHistory={undo}
         onRedoHistory={redo}
+        onFrameAll={frameAllNotes}
+        groupNotesByTone={groupNotesByTone}
+        alignNotes={alignNotes}
+        summarizeNotes={summarizeNotes}
+        exportNotes={exportNotes}
         historyPending={pendingDirection !== null}
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
@@ -202,6 +225,11 @@ export function Board({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
         canEdit={canEdit}
         onUndoHistory={undo}
         onRedoHistory={redo}
+        onFrameAll={frameAllNotes}
+        onGroupNotes={groupNotesByTone}
+        onAlignNotes={alignNotes}
+        onSummarizeNotes={summarizeNotes}
+        onExportNotes={exportNotes}
       />
       <DeleteNoteDialog />
     </>
@@ -240,6 +268,7 @@ function BoardNotes({
   viewportRef,
   panCameraByScreenDistance,
   canEdit,
+  actorId,
   flushPendingChanges,
   pendingEdgeSourceId,
 }: {
@@ -248,6 +277,7 @@ function BoardNotes({
   viewportRef: RefObject<HTMLDivElement | null>;
   panCameraByScreenDistance: (x: number, y: number) => void;
   canEdit: boolean;
+  actorId: string | null;
   flushPendingChanges: () => Promise<boolean>;
   pendingEdgeSourceId: string | null;
 }) {
@@ -274,6 +304,7 @@ function BoardNotes({
       viewportRef={viewportRef}
       panCameraByScreenDistance={panCameraByScreenDistance}
       canEdit={canEdit}
+      actorId={actorId}
       flushPendingChanges={flushPendingChanges}
       pendingEdgeSourceId={pendingEdgeSourceId}
     />

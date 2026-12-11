@@ -9,6 +9,7 @@ import {
   type BoardMutationResult,
   BoardPresenceUpdateSchema,
   BoardPreviewSchema,
+  BoardVoteRequestSchema,
   BoardWatchPayloadSchema,
   type ClientToServerEvents,
   NoteCollaborationJoinPayloadSchema,
@@ -585,6 +586,56 @@ export async function attachBoardRealtime(httpServer: HttpServer) {
             { status, retryable: status >= 500 },
           ),
         );
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.BOARD_VOTE, async (request, acknowledge) => {
+      const parsed = BoardVoteRequestSchema.safeParse(request);
+      if (!parsed.success) {
+        acknowledge(ackFailure("INVALID_PAYLOAD", "Invalid vote request."));
+        return;
+      }
+      const { slateId, nodeId, voted } = parsed.data;
+      const userId = socket.data.userId;
+      if (!userId) {
+        acknowledge(ackFailure("UNAUTHENTICATED", "Sign in to vote.", { status: 401 }));
+        return;
+      }
+      if (!socket.data.joinedSlateIds.includes(slateId)) {
+        acknowledge(ackFailure("NOT_READY", "Join the board before voting.", { status: 503 }));
+        return;
+      }
+      try {
+        const slate = await SlateModel.findById(slateId)
+          .select("ownerId collaborators isPublic")
+          .lean();
+        if (!slate) {
+          acknowledge(ackFailure("NOT_FOUND", "Board not found.", { status: 404 }));
+          return;
+        }
+        const canView =
+          (slate.isPublic ?? true) ||
+          slate.ownerId === userId ||
+          slate.collaborators.some((person) => person.userId === userId);
+        if (!canView) {
+          acknowledge(ackFailure("FORBIDDEN", "You cannot vote on this board.", { status: 403 }));
+          return;
+        }
+        const node = await CanvasNodeModel.findOneAndUpdate(
+          { _id: nodeId, slateId },
+          voted ? { $addToSet: { votes: userId } } : { $pull: { votes: userId } },
+          { returnDocument: "after", projection: { votes: 1 } },
+        ).lean();
+        if (!node) {
+          acknowledge(ackFailure("NOT_FOUND", "Note not found.", { status: 404 }));
+          return;
+        }
+        const update = { slateId, nodeId, votes: node.votes };
+        boardIo?.to(boardRoom(slateId)).emit(SOCKET_EVENTS.BOARD_VOTES_UPDATED, update);
+        acknowledge(ackSuccess(update));
+      } catch (error) {
+        logger.error({ err: error, slateId, nodeId }, "Could not toggle note vote");
+        acknowledge(ackFailure("INTERNAL", "Could not save your vote.", { retryable: true }));
       }
     });
 
