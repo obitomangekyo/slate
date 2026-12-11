@@ -12,6 +12,8 @@ export const SOCKET_EVENTS = {
   BOARD_HISTORY_STEP: "board:history:step",
   BOARD_MUTATION: "board:mutation",
   BOARD_MUTATION_APPLIED: "board:mutation:applied",
+  BOARD_VOTE: "board:vote",
+  BOARD_VOTES_UPDATED: "board:votes:updated",
   BOARD_PREVIEW: "board:preview",
   BOARD_CURSOR: "board:cursor",
   BOARD_PRESENCE_UPDATE: "board:presence:update",
@@ -91,6 +93,16 @@ export const BoardPreviewSchema = z
     dimensions: DimensionsSchema.optional(),
   })
   .refine((preview) => preview.position || preview.dimensions);
+export const BoardVoteRequestSchema = z.object({
+  slateId: SlateIdSchema,
+  nodeId: NodeIdSchema,
+  voted: z.boolean(),
+});
+export const BoardVotesUpdatedSchema = z.object({
+  slateId: SlateIdSchema,
+  nodeId: NodeIdSchema,
+  votes: z.array(z.string()),
+});
 export const BoardCursorPayloadSchema = z.object({
   slateId: SlateIdSchema,
   viewport: z
@@ -169,6 +181,10 @@ export type NoteCollaborationJoinResult = AckResult<{
 }>;
 
 export interface ClientToServerEvents {
+  [SOCKET_EVENTS.BOARD_VOTE]: (
+    request: z.infer<typeof BoardVoteRequestSchema>,
+    acknowledge: (result: AckResult<z.infer<typeof BoardVotesUpdatedSchema>>) => void,
+  ) => void;
   [SOCKET_EVENTS.BOARD_JOIN]: (
     slateId: z.infer<typeof BoardJoinPayloadSchema>,
     acknowledge: (result: VoidAcknowledgement) => void,
@@ -206,6 +222,7 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
+  [SOCKET_EVENTS.BOARD_VOTES_UPDATED]: (message: z.infer<typeof BoardVotesUpdatedSchema>) => void;
   [SOCKET_EVENTS.BOARD_CHANGED]: (message: BoardChangedMessage) => void;
   [SOCKET_EVENTS.BOARD_MUTATION_APPLIED]: (
     message: BoardMutationResult & { slateId: string },

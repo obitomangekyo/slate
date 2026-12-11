@@ -69,6 +69,7 @@ interface BoardState {
   createNote: (position: Point, tone?: NodeTone) => CanvasNode;
   moveNode: (nodeId: string, position: Point) => void;
   updateNodeContent: (nodeId: string, content: string) => void;
+  setNodeVotes: (nodeId: string, votes: string[]) => void;
   setNodeCollaborating: (nodeId: string, collaborating: boolean) => void;
   setNetworkState: (networkState: BoardNetworkState) => void;
   setNodeSaving: (isSaving: boolean) => void;
@@ -254,6 +255,14 @@ export const useBoardStore = create<BoardState>((set, get) => ({
           }
           changed = true;
           remoteDeletedNodeIds.delete(remoteNode.id);
+        } else if (
+          current.version === remoteNode.version &&
+          (current.votes.length !== remoteNode.votes.length ||
+            current.votes.some((vote, index) => vote !== remoteNode.votes[index]))
+        ) {
+          // Votes use their own atomic mutation and do not advance note edit history versions.
+          nodes[remoteNode.id] = { ...current, votes: remoteNode.votes };
+          changed = true;
         }
       }
       return changed || persistedNodeIds.size !== state.persistedNodeIds.size
@@ -453,6 +462,17 @@ export const useBoardStore = create<BoardState>((set, get) => ({
           },
         },
       };
+    }),
+
+  setNodeVotes: (nodeId, votes) =>
+    set((state) => {
+      const node = state.nodes[nodeId];
+      if (
+        !node ||
+        (node.votes.length === votes.length && node.votes.every((vote, i) => vote === votes[i]))
+      )
+        return state;
+      return { nodes: { ...state.nodes, [nodeId]: { ...node, votes } } };
     }),
 
   setNodeCollaborating: (nodeId, collaborating) =>

@@ -67,6 +67,8 @@ export {
   BoardMutationRequestSchema,
   BoardPresenceUpdateSchema,
   BoardPreviewSchema,
+  BoardVoteRequestSchema,
+  BoardVotesUpdatedSchema,
   BoardWatchPayloadSchema,
   NoteCollaborationJoinPayloadSchema,
   NoteCollaborationLeavePayloadSchema,

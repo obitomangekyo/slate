@@ -11,6 +11,11 @@ interface BoardKeyboardActionsProps {
   canEdit: boolean;
   onUndoHistory: () => void;
   onRedoHistory: () => void;
+  onFrameAll: () => void;
+  onGroupNotes: () => void;
+  onAlignNotes: () => void;
+  onSummarizeNotes: () => void;
+  onExportNotes: () => void;
 }
 
 export function BoardKeyboardActions({
@@ -19,6 +24,11 @@ export function BoardKeyboardActions({
   canEdit,
   onUndoHistory,
   onRedoHistory,
+  onFrameAll,
+  onGroupNotes,
+  onAlignNotes,
+  onSummarizeNotes,
+  onExportNotes,
 }: BoardKeyboardActionsProps) {
   const selectedNodeId = useBoardStore((state) => state.selectedNodeId);
   const selectedEdgeId = useBoardStore((state) => state.selectedEdgeId);
@@ -168,6 +178,26 @@ export function BoardKeyboardActions({
     [canEdit, editingNodeId, pendingDeleteNodeId, selectedNodeId, startConnecting],
   );
   useKeyboardSequence("C", beginConnection, { singleKey: true });
+  const runBoardAction = useCallback(
+    (action: () => void) => (event: KeyboardEvent) => {
+      if (
+        !canEdit ||
+        editingNodeId !== null ||
+        pendingDeleteNodeId !== null ||
+        isTextEntryTarget(event.target)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      action();
+    },
+    [canEdit, editingNodeId, pendingDeleteNodeId],
+  );
+  useKeyboardSequence("F", runBoardAction(onFrameAll), { singleKey: true });
+  useKeyboardSequence("G", runBoardAction(onGroupNotes), { singleKey: true });
+  useKeyboardSequence("A", runBoardAction(onAlignNotes), { singleKey: true });
+  useKeyboardSequence("S", runBoardAction(onSummarizeNotes), { singleKey: true });
+  useKeyboardSequence("E", runBoardAction(onExportNotes), { singleKey: true });
   const cancelConnection = useCallback(
     (event: KeyboardEvent) => {
       if (!pendingEdgeSourceId || isTextEntryTarget(event.target)) return;

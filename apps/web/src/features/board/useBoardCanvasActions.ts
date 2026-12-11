@@ -30,7 +30,7 @@ export function useBoardCanvasActions({
       const target = document.elementFromPoint(event.clientX, event.clientY);
       if (!target || !viewport.contains(target)) return false;
       return !target.closest(
-        '[data-board-note], [data-board-edge], button, input, textarea, select, [contenteditable="true"]',
+        '[data-board-note], [data-board-edge], [data-prevent-board-pan], button, input, textarea, select, [contenteditable="true"]',
       );
     };
 

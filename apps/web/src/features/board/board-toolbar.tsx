@@ -32,6 +32,11 @@ export function BoardToolbar({
   onZoomIn,
   onZoomOut,
   onResetZoom,
+  onFrameAll,
+  groupNotesByTone,
+  alignNotes,
+  summarizeNotes,
+  exportNotes,
 }: {
   slateId: string;
   actorId: string | null;
@@ -44,6 +49,11 @@ export function BoardToolbar({
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetZoom: () => void;
+  onFrameAll: () => void;
+  groupNotesByTone: () => void;
+  alignNotes: () => void;
+  summarizeNotes: () => void;
+  exportNotes: () => void;
 }) {
   const activeTool = useBoardStore((state) => state.activeTool);
   const setActiveTool = useBoardStore((state) => state.setActiveTool);
@@ -54,7 +64,6 @@ export function BoardToolbar({
     () => setActiveTool(activeTool === "connect" ? "select" : "connect"),
     [activeTool, setActiveTool],
   );
-
   const selectTrigger = useMemo(
     () => (
       <Button
@@ -170,11 +179,52 @@ export function BoardToolbar({
     ),
     [onZoomIn],
   );
+  const frameTrigger = useMemo(
+    () => (
+      <Button size="sm" variant="ghost" aria-keyshortcuts="F" onClick={onFrameAll}>
+        Frame
+      </Button>
+    ),
+    [onFrameAll],
+  );
+  const groupTrigger = useMemo(
+    () => (
+      <Button size="sm" variant="ghost" aria-keyshortcuts="G" onClick={groupNotesByTone}>
+        Group
+      </Button>
+    ),
+    [groupNotesByTone],
+  );
+  const alignTrigger = useMemo(
+    () => (
+      <Button size="sm" variant="ghost" aria-keyshortcuts="A" onClick={alignNotes}>
+        Align
+      </Button>
+    ),
+    [alignNotes],
+  );
+  const summarizeTrigger = useMemo(
+    () => (
+      <Button size="sm" variant="ghost" aria-keyshortcuts="S" onClick={summarizeNotes}>
+        Summarize
+      </Button>
+    ),
+    [summarizeNotes],
+  );
+  const exportTrigger = useMemo(
+    () => (
+      <Button size="sm" variant="ghost" aria-keyshortcuts="E" onClick={exportNotes}>
+        Export
+      </Button>
+    ),
+    [exportNotes],
+  );
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 container mx-auto flex justify-center px-4">
       <Carousel
         opts={TOOLBAR_CAROUSEL_OPTIONS}
+        data-prevent-board-pan
         className="board-toolbar-carousel bg-paper-raised border-line pointer-events-auto w-fit max-w-full rounded-sm border p-1.5 shadow-lg"
       >
         <CarouselContent className="ml-0 items-center gap-1">
@@ -210,6 +260,39 @@ export function BoardToolbar({
                   <TooltipTrigger render={connectTrigger} />
                   <TooltipContent>
                     Connect two notes <Kbd>C</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+              </ButtonGroup>
+              <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
+              <ButtonGroup aria-label="Board organization tools" className="gap-1">
+                <Tooltip>
+                  <TooltipTrigger render={frameTrigger} />
+                  <TooltipContent>
+                    Fit all notes in view <Kbd>F</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={groupTrigger} />
+                  <TooltipContent>
+                    Group notes by tone <Kbd>G</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={alignTrigger} />
+                  <TooltipContent>
+                    Arrange notes in a grid <Kbd>A</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={summarizeTrigger} />
+                  <TooltipContent>
+                    Create a digest from note openings <Kbd>S</Kbd>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger render={exportTrigger} />
+                  <TooltipContent>
+                    Download board as Markdown <Kbd>E</Kbd>
                   </TooltipContent>
                 </Tooltip>
               </ButtonGroup>

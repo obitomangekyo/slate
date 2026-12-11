@@ -219,6 +219,30 @@ export function useBoardCamera({
     redrawDotGridAndSyncItemsStage(true);
   }, [redrawDotGridAndSyncItemsStage]);
 
+  const frameWorldRect = useCallback(
+    (bounds: WorldRect) => {
+      const viewport = boardViewportRef.current;
+      if (!viewport) return;
+      const padding = 96;
+      const width = Math.max(1, bounds.maxX - bounds.minX);
+      const height = Math.max(1, bounds.maxY - bounds.minY);
+      zoomLevel.current = clampToRange(
+        Math.min(
+          (viewport.clientWidth - padding * 2) / width,
+          (viewport.clientHeight - padding * 2) / height,
+        ),
+        MIN_ZOOM_LEVEL,
+        MAX_ZOOM_LEVEL,
+      );
+      cameraOffsetX.current =
+        viewport.clientWidth / (2 * zoomLevel.current) - (bounds.minX + bounds.maxX) / 2;
+      cameraOffsetY.current =
+        viewport.clientHeight / (2 * zoomLevel.current) - (bounds.minY + bounds.maxY) / 2;
+      redrawDotGridAndSyncItemsStage(true);
+    },
+    [boardViewportRef, redrawDotGridAndSyncItemsStage],
+  );
+
   // Converts a screen pixel coordinate (like a mouse click) into board world units.
   const screenToWorld = useCallback(
     (screenX: number, screenY: number) => ({
@@ -240,6 +264,7 @@ export function useBoardCamera({
     zoomByMultiplierTowardScreenPoint,
     zoomByMultiplierTowardCanvasCenter,
     resetCamera,
+    frameWorldRect,
     screenToWorld,
     getZoomLevel,
   };
