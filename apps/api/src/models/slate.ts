@@ -11,10 +11,10 @@ const collaboratorSchema = new Schema(
   { _id: false },
 );
 
-// A slate is the board itself plus its owner and collaborators.
+// A slate is the slate itself plus its owner and collaborators.
 const slateSchema = new Schema(
   {
-    // New boards start with a useful title until the owner chooses another one.
+    // New slates start with a useful title until the owner chooses another one.
     title: {
       type: String,
       required: true,

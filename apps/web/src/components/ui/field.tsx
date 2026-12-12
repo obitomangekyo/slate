@@ -1,3 +1,4 @@
+import { Field as BaseUIField } from "@base-ui/react/field";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
@@ -71,15 +72,20 @@ const fieldVariants = cva("group/field data-[invalid=true]:text-clay-dark flex w
 function Field({
   className,
   orientation = "vertical",
+  children,
   ...props
 }: ComponentProps<"fieldset"> & VariantProps<typeof fieldVariants>) {
   return (
-    <fieldset
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
-      {...props}
-    />
+    <BaseUIField.Root className="group/field contents">
+      <fieldset
+        data-slot="field"
+        data-orientation={orientation}
+        className={cn(fieldVariants({ orientation }), className)}
+        {...props}
+      >
+        {children}
+      </fieldset>
+    </BaseUIField.Root>
   );
 }
 

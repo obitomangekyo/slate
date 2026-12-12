@@ -23,14 +23,28 @@ import { type AxiosError, isAxiosError } from "axios";
 import { toastManager } from "#/components/ui/toast";
 import { api } from "#/lib/api";
 import { authQueryOptions } from "#/lib/auth";
-import { applyPendingBoardChanges, cacheSlate, loadCachedSlate } from "#/lib/board-cache";
+import { applyPendingSlateChanges, cacheSlate, loadCachedSlate } from "#/lib/slate-cache";
 
 type SlateListPage = { slates: SlateSummary[]; nextCursor: string | null };
 type SlatePagesData = InfiniteData<SlateListPage, string | null>;
 
+function isSlateListOptions(value: unknown): value is SlateListOptions {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return (
+    (!("starred" in value) || value.starred === undefined || typeof value.starred === "boolean") &&
+    (!("scope" in value) ||
+      value.scope === undefined ||
+      value.scope === "all" ||
+      value.scope === "owned" ||
+      value.scope === "shared") &&
+    (!("search" in value) || value.search === undefined || typeof value.search === "string") &&
+    (!("limit" in value) || value.limit === undefined || typeof value.limit === "number")
+  );
+}
+
 // Each query unwraps the shared API envelope and returns only the slate data its UI needs.
 export const slatesQueryOptions = queryOptions({
-  queryKey: ["slates"] as const,
+  queryKey: ["slates"],
   queryFn: async () => {
     const { data } = await api.get<ApiSuccessResponse<{ slates: SlateSummary[] }>>("/slates");
     return data.data.slates;
@@ -38,7 +52,7 @@ export const slatesQueryOptions = queryOptions({
 });
 
 // Keep each shelf as its own query, so starred cards never need to be pulled
-// out of the regular list in the dashboard component.
+// out of the regular list in the dashslate component.
 export type SlateListOptions = {
   starred?: boolean;
   scope?: "all" | "owned" | "shared";
@@ -46,11 +60,13 @@ export type SlateListOptions = {
   limit?: number;
 };
 
+const initialPageParam: string | null = null;
+
 export function slatePagesQueryOptions(options: SlateListOptions = {}) {
   return infiniteQueryOptions({
     // Each search and filter gets separate pages, so switching filters starts a clean list.
-    queryKey: ["slates", "pages", options] as const,
-    initialPageParam: null as string | null,
+    queryKey: ["slates", "pages", options],
+    initialPageParam,
     queryFn: async ({ pageParam }) => {
       const { data } = await api.get<
         ApiSuccessResponse<{ slates: SlateSummary[]; nextCursor: string | null }>
@@ -71,14 +87,14 @@ export function slatePagesQueryOptions(options: SlateListOptions = {}) {
 
 export function slateDetailQueryOptions(slateId: string) {
   return queryOptions({
-    queryKey: ["slates", slateId] as const,
+    queryKey: ["slates", slateId],
     queryFn: async ({ client }) => {
       try {
         const { data } = await api.get<ApiSuccessResponse<{ slate: SlateDetail }>>(
           `/slates/${slateId}`,
         );
         const user = client.getQueryData<AuthUser | null>(authQueryOptions.queryKey);
-        const slate = await applyPendingBoardChanges(data.data.slate, user?.id ?? null);
+        const slate = await applyPendingSlateChanges(data.data.slate, user?.id ?? null);
         await safelyCacheSlate(slate);
         return slate;
       } catch (error) {
@@ -95,7 +111,7 @@ export function slateDetailQueryOptions(slateId: string) {
               (cached.ownerId === user.id ||
                 cached.collaborators.some((person) => person.userId === user.id)),
           );
-        if (cached && canUseCached) return applyPendingBoardChanges(cached, user?.id ?? null);
+        if (cached && canUseCached) return applyPendingSlateChanges(cached, user?.id ?? null);
         throw error;
       }
     },
@@ -105,8 +121,8 @@ export function slateDetailQueryOptions(slateId: string) {
 // Anyone can read a public slate, but this endpoint never grants edit access.
 export function publicSlateQueryOptions(slateId: string) {
   return queryOptions({
-    // Public and authenticated board reads share a cache slot so the route has one board shape.
-    queryKey: ["slates", slateId] as const,
+    // Public and authenticated slate reads share a cache slot so the route has one slate shape.
+    queryKey: ["slates", slateId],
     queryFn: async () => {
       try {
         const { data } = await api.get<ApiSuccessResponse<{ slate: SlateDetail }>>(
@@ -130,7 +146,7 @@ async function safelyCacheSlate(slate: SlateDetail) {
   try {
     await cacheSlate(slate);
   } catch {
-    // Storage can be disabled by the browser; the server-backed board still works without it.
+    // Storage can be disabled by the browser; the server-backed slate still works without it.
   }
 }
 
@@ -269,7 +285,7 @@ export function useInviteCollaboratorsMutation(slateId: string) {
 
 export function useUpdateCollaboratorRoleMutation(slateId: string) {
   const queryClient = useQueryClient();
-  const queryKey = ["slates", slateId] as const;
+  const queryKey = ["slates", slateId];
   return useMutation<
     { userId: string; role: UpdateSlateCollaboratorRole["role"] },
     AxiosError<ApiErrorResponse>,
@@ -388,7 +404,8 @@ export function useToggleStarredMutation() {
       for (const snapshot of pageSnapshots) {
         queryClient.setQueryData<SlatePagesData>(snapshot.queryKey, (current) => {
           if (!current) return current;
-          const options = snapshot.queryKey[2] as SlateListOptions | undefined;
+          const queryKeyOptions = snapshot.queryKey[2];
+          const options = isSlateListOptions(queryKeyOptions) ? queryKeyOptions : undefined;
           const includeSlate = options?.starred === undefined || options.starred === starred;
           const alreadyIncluded = current.pages.some((page) =>
             page.slates.some((slate) => slate.id === slateId),

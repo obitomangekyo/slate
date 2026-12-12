@@ -1,41 +1,61 @@
-import { MAX_NOTE_CONTENT_LENGTH } from "@slate/shared";
+import {
+  DEFAULT_NOTE_COLOR,
+  DEFAULT_NOTE_DIMENSIONS,
+  MAX_NOTE_CONTENT_LENGTH,
+} from "@slate/shared";
 import * as Y from "yjs";
-import { CanvasNodeModel } from "#/models/node";
+import { NodeModel } from "#/models/node";
+import { NoteModel } from "#/models/note";
+import { NoteRevisionModel } from "#/models/noteRevision";
 
 const MAX_COLLABORATION_UPDATE_BYTES = 256 * 1_024;
 const MAX_COMPARE_AND_SWAP_ATTEMPTS = 8;
+const MAX_STATE_RECOVERY_ATTEMPTS = 3;
 const COLLABORATION_COMPACTION_INTERVAL = 100;
 
 export async function loadNoteCollaborationState(slateId: string, nodeId: string) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    const node = await CanvasNodeModel.findOne({ _id: nodeId, slateId })
-      .select("collaborationState")
-      .lean();
-    if (!node) throw new Error("Note not found.");
-    if (!node.collaborationState) return null;
+  await requireNoteNode(slateId, nodeId);
+  return loadNoteCollaborationStateAttempt(slateId, nodeId, 0);
+}
 
-    const state = new Uint8Array(node.collaborationState);
-    if (isValidCollaborationState(state)) return state;
+async function loadNoteCollaborationStateAttempt(
+  slateId: string,
+  nodeId: string,
+  attempt: number,
+): Promise<Uint8Array | null> {
+  const node = await NoteModel.findOne({ nodeId }).select("collaborationState").lean();
+  if (!node) throw new Error("Note not found.");
+  if (!node.collaborationState) return null;
 
-    // Keep the regular HTML snapshot and let the next editor rebuild the Yjs state from it.
-    // Match the corrupt bytes so a concurrent valid update is never overwritten.
-    // eslint-disable-next-line no-await-in-loop
-    const reset = await CanvasNodeModel.updateOne(
-      { _id: nodeId, slateId, collaborationState: node.collaborationState },
-      {
-        $set: {
-          collaborationState: null,
-          collaborationVersion: 0,
-          collaborationSeedOwner: null,
-          collaborationSeedAt: null,
-        },
+  const state = new Uint8Array(node.collaborationState);
+  if (isValidCollaborationState(state)) return state;
+
+  // Keep the regular HTML snapshot and let the next editor rebuild the Yjs state from it.
+  // Match the corrupt bytes so a concurrent valid update is never overwritten.
+  const reset = await NoteModel.updateOne(
+    { nodeId, collaborationState: node.collaborationState },
+    {
+      $set: {
+        collaborationState: null,
+        collaborationVersion: 0,
+        collaborationSeedOwner: null,
+        collaborationSeedAt: null,
       },
-    );
-    if (reset.modifiedCount === 1) return null;
+    },
+  );
+  if (reset.modifiedCount === 1) return null;
+  if (attempt + 1 < MAX_STATE_RECOVERY_ATTEMPTS) {
+    return loadNoteCollaborationStateAttempt(slateId, nodeId, attempt + 1);
   }
 
   throw new Error("Could not recover the shared note state.");
+}
+
+export async function getNoteCollaborationGeneration(slateId: string, nodeId: string) {
+  await requireNoteNode(slateId, nodeId);
+  const node = await NoteModel.findOne({ nodeId }).select("collaborationGeneration").lean();
+  if (!node) throw new Error("Note not found.");
+  return node.collaborationGeneration ?? 0;
 }
 
 function isValidCollaborationState(state: Uint8Array) {
@@ -50,19 +70,19 @@ function isValidCollaborationState(state: Uint8Array) {
   }
 }
 
-export async function applyNoteCollaborationUpdate({
-  slateId,
-  nodeId,
-  update,
-  content,
-  actorId,
-}: {
+type ApplyNoteCollaborationUpdateInput = {
   slateId: string;
   nodeId: string;
   update: Uint8Array;
   content: string;
   actorId: string;
-}) {
+  actorName: string;
+  generation?: number;
+};
+
+export async function applyNoteCollaborationUpdate(input: ApplyNoteCollaborationUpdateInput) {
+  const { slateId, nodeId, update, content } = input;
+  await requireNoteNode(slateId, nodeId);
   if (update.byteLength === 0 || update.byteLength > MAX_COLLABORATION_UPDATE_BYTES) {
     throw new Error("This shared edit is too large to save.");
   }
@@ -70,31 +90,92 @@ export async function applyNoteCollaborationUpdate({
     throw new Error("This note has reached its character limit.");
   }
 
-  for (let attempt = 0; attempt < MAX_COMPARE_AND_SWAP_ATTEMPTS; attempt += 1) {
-    // Each retry must read the version written by the previous compare-and-swap attempt.
-    // eslint-disable-next-line no-await-in-loop
-    const node = await CanvasNodeModel.findOne({ _id: nodeId, slateId })
-      .select("collaborationState collaborationVersion")
-      .lean();
-    if (!node) throw new Error("Note not found.");
+  return applyNoteCollaborationUpdateAttempt(input, 0);
+}
 
-    const currentState = node.collaborationState ? new Uint8Array(node.collaborationState) : null;
-    const mergedState = currentState ? Y.mergeUpdates([currentState, update]) : update;
-    const nextVersion = (node.collaborationVersion ?? 0) + 1;
-    const storedState =
-      nextVersion % COLLABORATION_COMPACTION_INTERVAL === 0
-        ? compactCollaborationState(mergedState)
-        : mergedState;
-    // The next write is a retry only after this atomic update reports a version race.
-    // eslint-disable-next-line no-await-in-loop
-    const result = await CanvasNodeModel.updateOne(
-      { _id: nodeId, slateId, collaborationVersion: node.collaborationVersion ?? null },
-      {
-        $set: { collaborationState: Buffer.from(storedState), content, updatedBy: actorId },
-        $inc: { collaborationVersion: 1 },
+async function applyNoteCollaborationUpdateAttempt(
+  input: ApplyNoteCollaborationUpdateInput,
+  attempt: number,
+): Promise<Uint8Array> {
+  const { slateId, nodeId, update, content, actorId, actorName, generation = 0 } = input;
+  // Each retry must read the version written by the previous compare-and-swap attempt.
+  const node = await NoteModel.findOne({ nodeId })
+    .select(
+      "collaborationState collaborationVersion collaborationGeneration content color dimensions currentRevisionId historyUndoIds",
+    )
+    .lean();
+  if (!node) throw new Error("Note not found.");
+  if ((node.collaborationGeneration ?? 0) !== generation) {
+    throw new Error("This note was restored while you were editing. Reopen it to continue.");
+  }
+
+  const currentState = node.collaborationState ? new Uint8Array(node.collaborationState) : null;
+  const mergedState = currentState ? Y.mergeUpdates([currentState, update]) : update;
+  const nextVersion = (node.collaborationVersion ?? 0) + 1;
+  const storedState =
+    nextVersion % COLLABORATION_COMPACTION_INTERVAL === 0
+      ? compactCollaborationState(mergedState)
+      : mergedState;
+  // The next write is a retry only after this atomic update reports a version race.
+  const result = await NoteModel.updateOne(
+    {
+      nodeId,
+      collaborationVersion: node.collaborationVersion ?? null,
+      collaborationGeneration: node.collaborationGeneration ?? 0,
+    },
+    {
+      $set: {
+        collaborationState: Buffer.from(storedState),
+        content,
+        updatedBy: actorId,
+        historyRedoIds: [],
       },
-    );
-    if (result.modifiedCount === 1) return storedState;
+      $inc: { collaborationVersion: 1 },
+    },
+  );
+  if (result.modifiedCount === 1) {
+    // Capture a quiet-period checkpoint, rather than one row per keystroke.
+    // The currently stored HTML remains the canonical renderable snapshot.
+    const latest = await NoteRevisionModel.findOne({ slateId, nodeId })
+      .sort({ createdAt: -1, _id: -1 })
+      .select("content createdAt")
+      .lean();
+    const checkpointDue = !latest || Date.now() - latest.createdAt.getTime() >= 5_000;
+    if (checkpointDue && latest?.content !== content) {
+      const revision = await NoteRevisionModel.create({
+        slateId,
+        nodeId,
+        actorId,
+        actorName,
+        content,
+        color: node.color ?? DEFAULT_NOTE_COLOR,
+        dimensions: node.dimensions ?? DEFAULT_NOTE_DIMENSIONS,
+        sourceRevisionId: node.currentRevisionId ?? null,
+        generation: node.collaborationGeneration ?? 0,
+      });
+      const revisionPointerUpdate = await NoteModel.updateOne(
+        {
+          nodeId,
+          collaborationGeneration: node.collaborationGeneration ?? 0,
+          collaborationVersion: nextVersion,
+        },
+        {
+          $set: {
+            currentRevisionId: String(revision),
+            historyRedoIds: [],
+          },
+          ...(node.currentRevisionId && { $push: { historyUndoIds: node.currentRevisionId } }),
+        },
+      );
+      if (revisionPointerUpdate.modifiedCount !== 1) {
+        await NoteRevisionModel.deleteOne({ _id: revision._id });
+      }
+    }
+    return storedState;
+  }
+
+  if (attempt + 1 < MAX_COMPARE_AND_SWAP_ATTEMPTS) {
+    return applyNoteCollaborationUpdateAttempt(input, attempt + 1);
   }
 
   throw new Error("The shared note is busy. Reconnect and try again.");
@@ -107,5 +188,11 @@ function compactCollaborationState(state: Uint8Array) {
     return Y.encodeStateAsUpdate(document);
   } finally {
     document.destroy();
+  }
+}
+
+async function requireNoteNode(slateId: string, nodeId: string) {
+  if (!(await NodeModel.exists({ _id: nodeId, slateId, type: "note" }))) {
+    throw new Error("Note not found.");
   }
 }

@@ -43,7 +43,7 @@ type InviteForm = z.output<typeof InviteFormSchema>;
 const ROLES = {
   editor: { label: "Can edit", Icon: EditPencil },
   viewer: { label: "Can view only", Icon: Eye },
-} as const;
+};
 
 type Role = keyof typeof ROLES;
 type InviteEmailFieldName = `collaborators.${number}.email`;
@@ -87,7 +87,13 @@ type RolePopoverProps = {
 
 function RolePopover({ index, canInviteEditor, value = "viewer", onChange }: RolePopoverProps) {
   const { label, Icon } = ROLES[value];
-  const handleChange = useCallback((next: string) => onChange(next as Role), [onChange]);
+  const handleChange = useCallback(
+    (next: string) => {
+      if (next === "editor" || next === "viewer") onChange(next);
+    },
+    [onChange],
+  );
+  const roleOptions: readonly Role[] = canInviteEditor ? ["editor", "viewer"] : ["viewer"];
 
   return (
     <Popover>
@@ -101,18 +107,20 @@ function RolePopover({ index, canInviteEditor, value = "viewer", onChange }: Rol
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
       <PopoverContent align="end" className="w-44 p-1">
-        <RadioGroup value={value} onValueChange={handleChange}>
-          {((canInviteEditor ? Object.keys(ROLES) : ["viewer"]) as Role[]).map((role) => (
-            <Label
-              key={role}
-              htmlFor={`role-${index}-${role}`}
-              className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm"
-            >
-              <RadioGroupItem id={`role-${index}-${role}`} value={role} />
-              {ROLES[role].label}
-            </Label>
-          ))}
-        </RadioGroup>
+        <Field>
+          <RadioGroup value={value} onValueChange={handleChange}>
+            {roleOptions.map((role) => (
+              <Label
+                key={role}
+                htmlFor={`role-${index}-${role}`}
+                className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm"
+              >
+                <RadioGroupItem id={`role-${index}-${role}`} value={role} />
+                {ROLES[role].label}
+              </Label>
+            ))}
+          </RadioGroup>
+        </Field>
       </PopoverContent>
     </Popover>
   );

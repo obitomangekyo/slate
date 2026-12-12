@@ -1,6 +1,6 @@
 // ############################################################################
-// JOB: a tiny general-purpose math helper. Lives in `lib` (not in the board
-// folder) because nothing about it is board-specific, any feature can reuse it.
+// JOB: a tiny general-purpose math helper. Lives in `lib` (not in the slate
+// folder) because nothing about it is slate-specific, any feature can reuse it.
 // ############################################################################
 
 // Forces a number to stay between a floor and a ceiling.

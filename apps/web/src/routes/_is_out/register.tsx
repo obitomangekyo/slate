@@ -8,6 +8,7 @@ import { useCallback, useState } from "react";
 import {
   Controller,
   type ControllerProps,
+  type FieldPath,
   type UseFormSetError,
   useForm,
   useWatch,
@@ -58,7 +59,21 @@ import {
 } from "#/lib/auth";
 import { notifyAuthChanged } from "#/lib/auth-sync";
 
-const verificationSlots = ["first", "second", "third", "fourth", "fifth", "sixth"] as const;
+const verificationSlots: readonly ["first", "second", "third", "fourth", "fifth", "sixth"] = [
+  "first",
+  "second",
+  "third",
+  "fourth",
+  "fifth",
+  "sixth",
+];
+const registrationErrorFields: readonly FieldPath<RegistrationFormValues>[] = [
+  "name",
+  "email",
+  "password",
+  "confirmPassword",
+  "code",
+];
 
 type RegistrationCodeInputProps = {
   name: string;
@@ -160,7 +175,8 @@ function RouteComponent() {
       password: values.password,
     };
     registerMutation.mutate(input, {
-      onError: (err) => handleFormApiError(err, setError, "Could not create your account"),
+      onError: (err) =>
+        handleFormApiError(err, setError, "Could not create your account", registrationErrorFields),
     });
   };
 
@@ -189,7 +205,12 @@ function RouteComponent() {
           onError: (err) => {
             setValue("code", "", { shouldValidate: false });
             clearErrors("code");
-            handleFormApiError(err, setFormError, "Could not verify your email");
+            handleFormApiError(
+              err,
+              setFormError,
+              "Could not verify your email",
+              registrationErrorFields,
+            );
           },
         },
       );
@@ -221,7 +242,12 @@ function RouteComponent() {
             clearErrors("code");
           },
           onError: (err) =>
-            handleFormApiError(err, setFormError, "Could not resend your verification code"),
+            handleFormApiError(
+              err,
+              setFormError,
+              "Could not resend your verification code",
+              registrationErrorFields,
+            ),
         },
       );
     },

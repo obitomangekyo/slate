@@ -1,7 +1,7 @@
 import { type InferSchemaType, model, Schema } from "mongoose";
 import { baseSchemaOptions } from "#/models/__base";
 
-export const AUDIT_ACTIONS = [
+export const AUDIT_ACTIONS: readonly [
   "auth.google_callback",
   "auth.register",
   "auth.email_verified",
@@ -18,7 +18,24 @@ export const AUDIT_ACTIONS = [
   "slate.unstarred",
   "slate.updated",
   "slate.deleted",
-] as const;
+] = [
+  "auth.google_callback",
+  "auth.register",
+  "auth.email_verified",
+  "auth.verification_resent",
+  "auth.login",
+  "auth.session_refreshed",
+  "auth.logout",
+  "slate.invitations_sent",
+  "slate.collaborator_role_updated",
+  "slate.invitation_accepted",
+  "slate.access_denied",
+  "slate.created",
+  "slate.starred",
+  "slate.unstarred",
+  "slate.updated",
+  "slate.deleted",
+];
 
 // Each request gets one durable record so it can be traced even if the server stops mid-action.
 const auditEventSchema = new Schema(

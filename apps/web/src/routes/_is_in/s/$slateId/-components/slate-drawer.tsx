@@ -64,7 +64,7 @@ function SlateDrawer({ userId, ownerId, collaborators, isPublic }: SlateDrawerPr
       </DrawerTrigger>
       <DrawerContent className="border-line bg-paper-raised text-ink rounded-sm border shadow-xl">
         <DrawerHeader>
-          <DrawerTitle>Board actions</DrawerTitle>
+          <DrawerTitle>Slate actions</DrawerTitle>
         </DrawerHeader>
         <div className="flex flex-1 flex-col gap-2 p-4">
           <div className="flex flex-1 flex-col gap-2">
