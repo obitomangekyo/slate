@@ -29,6 +29,29 @@ export async function connectDatabase() {
   // Avoid opening a second connection if startup is called while already connected.
   if (mongoose.connection.readyState === 1) return;
   await mongoose.connect(env.MONGODB_URI, connectionOptions);
+  await migrateLegacyCollectionNames();
+}
+
+async function migrateLegacyCollectionNames() {
+  const database = mongoose.connection.db;
+  if (!database) return;
+
+  const collections = await database.listCollections({}, { nameOnly: true }).toArray();
+  const names = new Set(collections.map((collection) => collection.name));
+  const renames = [
+    ["boardplacements", "slateplacements"],
+    ["boardactivities", "slateactivities"],
+    ["boardhistories", "slatehistories"],
+  ] as const;
+
+  await Promise.all(
+    renames
+      .filter(([legacyName, slateName]) => names.has(legacyName) && !names.has(slateName))
+      .map(async ([legacyName, slateName]) => {
+        await database.collection(legacyName).rename(slateName);
+        logger.info({ legacyName, slateName }, "Migrated legacy Slate collection");
+      }),
+  );
 }
 
 export async function disconnectDatabase() {

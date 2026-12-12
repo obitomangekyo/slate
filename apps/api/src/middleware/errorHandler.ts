@@ -60,15 +60,27 @@ export function errorHandler(error: unknown, _req: Request, res: Response, next:
     return;
   }
 
-  const bodyError = error as { type?: string; status?: number; message?: string };
-  if (bodyError.type === "entity.parse.failed") {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "type" in error &&
+    error.type === "entity.parse.failed"
+  ) {
     // express.json reports malformed request bodies with this error type.
     sendGeneralError(res, 400, "Invalid JSON request body");
     return;
   }
 
-  if (bodyError.status && bodyError.status < 500) {
-    sendGeneralError(res, bodyError.status, bodyError.message ?? "Invalid request");
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof error.status === "number" &&
+    error.status > 0 &&
+    error.status < 500
+  ) {
+    const message = "message" in error && typeof error.message === "string" ? error.message : null;
+    sendGeneralError(res, error.status, message ?? "Invalid request");
     return;
   }
 

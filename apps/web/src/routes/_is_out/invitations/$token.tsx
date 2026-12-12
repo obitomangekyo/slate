@@ -17,7 +17,7 @@ type InvitationPreview = {
 
 function invitationQueryOptions(token: string) {
   return {
-    queryKey: ["invitations", token] as const,
+    queryKey: ["invitations", token],
     queryFn: async () => {
       // Cache the invitation itself, not the common API envelope around it.
       const { data } = await api.get<ApiSuccessResponse<{ invitation: InvitationPreview }>>(
@@ -52,7 +52,7 @@ function InvitationPage() {
     },
     onSuccess: async (slateId) => {
       toastManager.add({ type: "success", title: "You joined the slate" });
-      // Drop an anonymous preview so the board route reloads the collaborator's permissions.
+      // Drop an anonymous preview so the slate route reloads the collaborator's permissions.
       queryClient.removeQueries({ queryKey: ["slates", slateId] });
       await navigate({ to: "/s/$slateId", params: { slateId } });
     },

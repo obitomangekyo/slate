@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { app } from "#/app";
 import { env } from "#/env";
 import { connectDatabase, disconnectDatabase } from "#/lib/database";
-import { attachBoardRealtime } from "#/services/boardRealtime";
+import { attachSlateRealtime } from "#/services/slateRealtime";
 import { logger } from "#/utils/logger";
 
 async function startServer() {
@@ -10,7 +10,7 @@ async function startServer() {
   await connectDatabase();
 
   const server = createServer(app);
-  const realtime = await attachBoardRealtime(server);
+  const realtime = await attachSlateRealtime(server);
   server.listen(env.PORT, "0.0.0.0", () => {
     logger.info({ port: env.PORT }, "API listening");
   });
@@ -23,7 +23,7 @@ async function startServer() {
     logger.info({ signal }, "Shutting down API");
 
     realtime.close(() => {
-      // Close the database only after HTTP and live board connections have stopped.
+      // Close the database only after HTTP and live slate connections have stopped.
       disconnectDatabase()
         .then(() => {
           logger.info("MongoDB disconnected; API shutdown complete");

@@ -128,7 +128,7 @@ function Carousel({
     <CarouselContext.Provider value={contextValue}>
       <section
         onKeyDownCapture={handleKeyDown}
-        className={cn("relative", className)}
+        className={cn("isolate grid *:[grid-area:1/1]", className)}
         data-slot="carousel"
         data-can-scroll={canScrollPrev || canScrollNext}
         {...props}
@@ -185,10 +185,10 @@ function CarouselPrevious({
       variant={variant}
       size={size}
       className={cn(
-        "absolute touch-manipulation rounded-full",
+        "z-10 touch-manipulation rounded-full",
         orientation === "horizontal"
-          ? "inset-y-0 -left-12 my-auto"
-          : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
+          ? "-ml-12 self-center justify-self-start"
+          : "-mt-12 rotate-90 self-start justify-self-center",
         className,
       )}
       onClick={scrollPrev}
@@ -216,10 +216,10 @@ function CarouselNext({
       variant={variant}
       size={size}
       className={cn(
-        "absolute touch-manipulation rounded-full",
+        "z-10 touch-manipulation rounded-full",
         orientation === "horizontal"
-          ? "inset-y-0 -right-12 my-auto"
-          : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
+          ? "-mr-12 self-center justify-self-end"
+          : "-mb-12 rotate-90 self-end justify-self-center",
         className,
       )}
       onClick={scrollNext}

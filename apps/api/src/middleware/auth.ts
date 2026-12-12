@@ -9,7 +9,7 @@ import { runAuditedAction } from "#/services/audit";
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   // Access tokens arrive in an HTTP-only cookie, not in browser-readable storage.
-  const token = req.cookies?.[ACCESS_COOKIE_NAME] as string | undefined;
+  const token = req.cookies?.[ACCESS_COOKIE_NAME];
   if (!token) {
     sendGeneralError(res, 401, "Authentication required");
     return;

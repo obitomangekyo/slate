@@ -4,19 +4,19 @@ import { cn } from "cn";
 import { NavArrowLeft } from "iconoir-react";
 import { buttonVariants } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
-import { Board } from "#/features/board";
+import { Slate } from "#/features/slate";
 import { authQueryOptions } from "#/lib/auth";
 import { publicSlateQueryOptions, slateDetailQueryOptions } from "#/lib/slates";
 import { SlateDrawer } from "./-components/slate-drawer";
 import { SlateTitleField } from "./-components/slate-title-field";
 
 export const Route = createFileRoute("/_is_in/s/$slateId/")({
-  // The board loader waits for its data, so show its canvas-shaped placeholder right away.
+  // The slate loader waits for its data, so show its slate-shaped placeholder right away.
   pendingMs: 0,
   pendingMinMs: 250,
-  pendingComponent: BoardPending,
+  pendingComponent: SlatePending,
   loader: async ({ context, params }) => {
-    // Signed-in people get their access-specific slate data; guests can only fetch public boards.
+    // Signed-in people get their access-specific slate data; guests can only fetch public slates.
     const user = await context.queryClient.query({
       ...authQueryOptions,
       staleTime: "static",
@@ -32,7 +32,7 @@ export const Route = createFileRoute("/_is_in/s/$slateId/")({
   component: RouteComponent,
 });
 
-function BoardPending() {
+function SlatePending() {
   return (
     <main aria-label="Loading slate" className="bg-paper relative min-h-svh overflow-hidden">
       <div
@@ -75,7 +75,7 @@ function RouteComponent() {
 
   return (
     <>
-      {/* These small controls float above the canvas; the empty space still belongs to the board. */}
+      {/* These small controls float above the slate; the empty space still belongs to the slate. */}
       <header className="fixed inset-x-0 top-0 z-30">
         <div className="pointer-events-none container mx-auto flex h-16 w-11/12 items-center justify-between gap-3 md:h-18 lg:h-16 xl:h-18">
           <Link
@@ -100,7 +100,7 @@ function RouteComponent() {
       </header>
 
       <main className="size-full">
-        <Board
+        <Slate
           slateId={slateId}
           nodes={slate.nodes}
           edges={slate.edges}

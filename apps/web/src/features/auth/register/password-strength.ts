@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { MIN_PASSWORD_SCORE } from "#/features/auth/register/schemas";
 
-const strengthLabels = ["Very weak", "Weak", "Fair", "Strong", "Very strong"] as const;
+const strengthLabels: readonly ["Very weak", "Weak", "Fair", "Strong", "Very strong"] = [
+  "Very weak",
+  "Weak",
+  "Fair",
+  "Strong",
+  "Very strong",
+];
 
 type PasswordAssessment = {
   password: string;

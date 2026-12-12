@@ -7,7 +7,7 @@ export const SEO = {
   description:
     "A real-time workspace for engineering teams to map the work, make sense of it together, and turn honest retrospectives into clear next steps.",
   themeColor: "#18262b",
-} as const;
+};
 
 export function generateStructuredData() {
   // Use stable identifiers so crawlers can connect the site and application records.
@@ -34,7 +34,7 @@ export function generateStructuredData() {
         description: SEO.description,
         featureList: [
           "Real-time team collaboration",
-          "Interactive retrospective boards",
+          "Interactive retrospective slates",
           "Story mapping",
           "Sticky-note clustering",
           "Dot voting",

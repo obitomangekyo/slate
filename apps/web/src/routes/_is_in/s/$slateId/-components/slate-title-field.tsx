@@ -99,7 +99,7 @@ export function SlateTitleField({
 
   useEffect(
     () => () => {
-      // Cancel a pending save when leaving this board so it cannot update an old route.
+      // Cancel a pending save when leaving this slate so it cannot update an old route.
       if (titleTimer.current) clearTimeout(titleTimer.current);
     },
     [],

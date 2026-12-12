@@ -8,7 +8,7 @@ import type {
 } from "@slate/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type AxiosError, isAxiosError } from "axios";
-import type { FieldValues, Path, UseFormSetError } from "react-hook-form";
+import type { FieldPath, FieldValues, UseFormSetError } from "react-hook-form";
 import { toastManager } from "#/components/ui/toast";
 import { api } from "#/lib/api";
 import { notifyAuthChanged } from "#/lib/auth-sync";
@@ -20,7 +20,7 @@ import type {
 
 // Unwrap the shared API envelope here so the rest of the app works with auth data directly.
 export const authQueryOptions = queryOptions({
-  queryKey: ["auth", "me"] as const,
+  queryKey: ["auth", "me"],
   // The browser must perform this check so it can send the path-scoped refresh cookie.
   queryFn: async () => {
     try {
@@ -147,14 +147,28 @@ export function useLogoutMutation() {
 export function handleFormApiError<TFieldValues extends FieldValues>(
   error: AxiosError<ApiErrorResponse>,
   setError: UseFormSetError<TFieldValues>,
-  fallbackTitle = "Action failed",
+  fallbackTitle: string,
+  fieldPaths: readonly FieldPath<TFieldValues>[],
 ) {
   // Put field messages beside their inputs; show a toast for errors with no field to attach to.
   const payload = isAxiosError<ApiErrorResponse>(error) ? error.response?.data : undefined;
 
   if (payload?.data.kind === "field") {
+    let hasUnmappedField = false;
     for (const [field, message] of Object.entries(payload.data.fieldErrors)) {
-      setError(field as Path<TFieldValues>, { type: "server", message });
+      const fieldPath = fieldPaths.find((path) => path === field);
+      if (!fieldPath) {
+        hasUnmappedField = true;
+        continue;
+      }
+      setError(fieldPath, { type: "server", message });
+    }
+    if (hasUnmappedField) {
+      toastManager.add({
+        type: "error",
+        title: fallbackTitle,
+        description: payload.message,
+      });
     }
     return;
   }

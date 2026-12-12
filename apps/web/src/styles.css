@@ -111,12 +111,14 @@ label:has(> input[type="checkbox"], > input[type="radio"]) {
   transition: opacity 120ms ease;
 }
 
-.board-toolbar-carousel[data-can-scroll="true"] [data-slot="carousel-content"] > div {
-  padding-inline: 2.25rem;
-}
-
-.note-controls[data-can-scroll="true"] [data-slot="carousel-content"] > div {
-  padding-inline: 1.75rem;
+.note-resize-handle {
+  --cut: calc(50% + 4px);
+  mask:
+    linear-gradient(#000 0 0) bottom / 100% calc(100% - var(--cut)) no-repeat,
+    linear-gradient(#000 0 0) right / calc(100% - var(--cut)) 100% no-repeat,
+    radial-gradient(circle var(--radius-xs) at 0 0, transparent 98%, #000 100%)
+    calc(var(--cut) - var(--radius-xs)) calc(var(--cut) - var(--radius-xs)) / var(--radius-xs)
+    var(--radius-xs) no-repeat;
 }
 
 .note-react-colorful.react-colorful {
@@ -145,8 +147,8 @@ label:has(> input[type="checkbox"], > input[type="radio"]) {
 @media (hover: hover) and (pointer: fine) {
   .note-controls:focus-within,
   .note-controls[data-hovered="true"],
-  [data-board-note]:hover .note-controls,
-  [data-board-note]:focus-within .note-controls {
+  [data-slate-note]:hover .note-controls,
+  [data-slate-note]:focus-within .note-controls {
     pointer-events: auto;
     opacity: 1;
   }
@@ -156,6 +158,16 @@ label:has(> input[type="checkbox"], > input[type="radio"]) {
   .note-controls[data-selected="true"] {
     pointer-events: auto;
     opacity: 1;
+  }
+
+  [data-slate-note][data-selected="true"] .note-vote-label {
+    margin-left: 0.125rem;
+    max-width: 3.5rem;
+    opacity: 1;
+  }
+
+  [data-slate-note][data-selected="true"] .note-vote-dot {
+    transform: scale(1.1);
   }
 }
 

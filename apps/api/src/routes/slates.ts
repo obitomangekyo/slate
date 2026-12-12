@@ -1,7 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  CreateSlateInputSchema,
+  DEFAULT_NOTE_COLOR,
+  DEFAULT_NOTE_DIMENSIONS,
   InviteSlateCollaboratorsInputSchema,
+  MAX_EDGE_LABEL_LENGTH,
+  NoteDimensionsInputSchema,
+  NoteSchema,
+  SlateEdgeSchema,
+  SlatePlacementSchema,
   UpdateSlateCollaboratorRoleSchema,
   UpdateSlateInputSchema,
 } from "@slate/shared";
@@ -13,15 +19,26 @@ import { sendSlateInvitation } from "#/lib/email";
 import { HttpError, sendGeneralError, sendSuccess } from "#/lib/httpErrors";
 import { requireAuth, requireSlateAccess } from "#/middleware/auth";
 import { validateRequest } from "#/middleware/validateRequest";
-import { BoardActivityModel } from "#/models/boardActivity";
-import { CanvasEdgeModel } from "#/models/edge";
-import { CanvasNodeModel } from "#/models/node";
+import { SlateEdgeModel } from "#/models/edge";
+import { NodeModel } from "#/models/node";
+import { NoteModel } from "#/models/note";
+import { NoteRevisionModel } from "#/models/noteRevision";
 import { SlateModel } from "#/models/slate";
+import { SlateActivityModel } from "#/models/slateActivity";
+import { SlateHistoryModel } from "#/models/slateHistory";
 import { SlateInvitationModel } from "#/models/slateInvitation";
+import { SlatePlacementModel } from "#/models/slatePlacement";
 import { SlateStarModel } from "#/models/slateStar";
 import { UserModel } from "#/models/user";
 import { runAuditedAction } from "#/services/audit";
-import { publishBoardChanged, syncCollaboratorEditorAccess } from "#/services/boardRealtime";
+import { recordSlateActivity } from "#/services/recordSlateActivity";
+import { applySlateMutationOnSlate } from "#/services/slateMutation";
+import { readSlateRecords } from "#/services/slateRead";
+import {
+  publishNoteHistoryReset,
+  publishSlateChanged,
+  syncCollaboratorEditorAccess,
+} from "#/services/slateRealtime";
 
 export const slatesRouter: Router = Router();
 
@@ -51,9 +68,9 @@ slatesRouter.get("/public/:slateId", async (req, res) => {
     sendGeneralError(res, 403, "This slate is private");
     return;
   }
-  const [nodes, edges] = await Promise.all([
-    CanvasNodeModel.find({ slateId }).lean(),
-    CanvasEdgeModel.find({ slateId }).lean(),
+  const [records, edges] = await Promise.all([
+    readSlateRecords(slateId, false),
+    SlateEdgeModel.find({ slateId }).lean(),
   ]);
   sendSuccess(res, 200, "Public slate retrieved.", {
     slate: {
@@ -62,22 +79,10 @@ slatesRouter.get("/public/:slateId", async (req, res) => {
       isPublic: true,
       starred: false,
       updatedAt: slate.updatedAt.toISOString(),
-      // Public viewers need the canvas only; collaborator identities stay private.
+      // Public viewers need the slate only; collaborator identities stay private.
       ownerId: "public-viewer",
       collaborators: [],
-      nodes: nodes.map((n) => ({
-        id: n._id.toString(),
-        slateId: n.slateId.toString(),
-        type: n.type,
-        content: n.content,
-        position: n.position,
-        dimensions: n.dimensions,
-        tone: n.tone,
-        ...(n.color && { color: n.color }),
-        votes: [],
-        version: n.version,
-        updatedAt: n.updatedAt.toISOString(),
-      })),
+      ...records,
       edges: edges.map((e) => ({
         id: e._id.toString(),
         slateId: e.slateId.toString(),
@@ -89,7 +94,7 @@ slatesRouter.get("/public/:slateId", async (req, res) => {
   });
 });
 
-// A private invite link reveals only the board name; public links may preview its canvas.
+// A private invite link reveals only the slate name; public links may preview its slate.
 slatesRouter.get("/invitations/:token", async (req, res) => {
   const token = req.params.token;
   if (typeof token !== "string") {
@@ -339,7 +344,7 @@ slatesRouter.post(
         },
         () => ({ after: { collaboratorRole: invitation.role, invitationAccepted: true } }),
       );
-      await publishBoardChanged(slateId);
+      await publishSlateChanged(slateId);
       sendSuccess(res, 200, "Invitation accepted.", {
         slateId: invitation.slateId.toString(),
       });
@@ -398,7 +403,7 @@ slatesRouter.get(
       }
       // Stars are saved per user, so fetch this user's starred slate IDs separately.
       const starredIds = await SlateStarModel.distinct("slateId", { userId });
-      // Start with boards this person owns or has been invited to join.
+      // Start with slates this person owns or has been invited to join.
       const clauses: Record<string, unknown>[] = [
         scope === "owned"
           ? { ownerId: userId }
@@ -410,7 +415,7 @@ slatesRouter.get(
       if (starredFilter === "true") clauses.push({ _id: { $in: starredIds } });
       if (starredFilter === "false") clauses.push({ _id: { $nin: starredIds } });
       if (search) {
-        // Match a name against boards, people listed on them, and their shareable URL ID.
+        // Match a name against slates, people listed on them, and their shareable URL ID.
         const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const namePattern = new RegExp(escapedSearch, "i");
         const matchingUsers = await UserModel.find({ name: namePattern }).select("_id").lean();
@@ -458,42 +463,54 @@ slatesRouter.get(
       const slateIds = slates.map((s) => s._id);
       // `aggregate` is MongoDB's pipeline tool: match notes on this page, count them,
       // and keep a small selection of recent notes for the card preview.
-      const [nodeStats, activityStats] = await Promise.all([
-        CanvasNodeModel.aggregate([
-          // Only look at notes belonging to the slates we are about to return.
-          { $match: { slateId: { $in: slateIds } } },
-          // The preview only needs the seven most recently changed notes.
-          { $sort: { updatedAt: -1, _id: 1 } },
-          {
-            // Make one result per slate; MongoDB puts the grouped slate ID in `_id`.
-            $group: {
-              _id: "$slateId",
-              // `$sum: 1` adds one for every note in this slate's group.
-              count: { $sum: 1 },
-              // Preserve real coordinates while keeping the response to seven notes.
-              previewNodes: {
-                $firstN: {
-                  n: 7,
-                  input: {
-                    id: { $toString: "$_id" },
-                    content: "$content",
-                    position: "$position",
-                    dimensions: "$dimensions",
-                    tone: "$tone",
-                    color: "$color",
-                  },
-                },
-              },
-              latestNodeUpdatedAt: { $max: "$updatedAt" },
-            },
-          },
-        ]),
-        BoardActivityModel.aggregate([
+      const [placements, slateNodes, activityStats] = await Promise.all([
+        SlatePlacementModel.find({ slateId: { $in: slateIds } }).lean(),
+        NodeModel.find({ slateId: { $in: slateIds }, type: "note" }).lean(),
+        SlateActivityModel.aggregate([
           { $match: { slateId: { $in: slateIds } } },
           { $group: { _id: "$slateId", latestActivityAt: { $max: "$createdAt" } } },
         ]),
       ]);
-      const statsMap = new Map(nodeStats.map((stats) => [stats._id.toString(), stats]));
+      const noteIds = slateNodes
+        .filter((node) => placements.some((placement) => placement.nodeId.equals(node._id)))
+        .map((node) => node._id);
+      const notes = await NoteModel.find({ nodeId: { $in: noteIds } }).lean();
+      const noteMap = new Map(notes.map((note) => [note.nodeId.toString(), note]));
+      const statsMap = new Map<
+        string,
+        {
+          count: number;
+          previewNodes: Array<{
+            id: string;
+            content: string;
+            position: { x: number; y: number };
+            dimensions: { width: number; height: number };
+            color: string;
+          }>;
+          latestNodeUpdatedAt: Date;
+        }
+      >();
+      for (const placement of placements) {
+        const note = noteMap.get(placement.nodeId.toString());
+        if (!note) continue;
+        const slateKey = placement.slateId.toString();
+        const stats = statsMap.get(slateKey) ?? {
+          count: 0,
+          previewNodes: [],
+          latestNodeUpdatedAt: note.updatedAt,
+        };
+        stats.count += 1;
+        if (stats.previewNodes.length < 7)
+          stats.previewNodes.push({
+            id: note.nodeId.toString(),
+            content: note.content,
+            position: placement.position ?? { x: 0, y: 0 },
+            dimensions: note.dimensions ?? { width: 260, height: 180 },
+            color: note.color ?? DEFAULT_NOTE_COLOR,
+          });
+        if (note.updatedAt > stats.latestNodeUpdatedAt) stats.latestNodeUpdatedAt = note.updatedAt;
+        statsMap.set(slateKey, stats);
+      }
       const activityMap = new Map(
         activityStats.map((stats) => [stats._id.toString(), stats.latestActivityAt]),
       );
@@ -535,52 +552,43 @@ slatesRouter.get(
   ),
 );
 
-slatesRouter.post(
-  "/",
-  validateRequest(
-    z.object({ body: CreateSlateInputSchema }),
-    (req) => ({ body: req.body }),
-    async (req, res, { body }) => {
-      const userId = req.user?.id;
-      if (!userId) {
-        sendGeneralError(res, 401, "Authentication required");
-        return;
-      }
+slatesRouter.post("/", async (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    sendGeneralError(res, 401, "Authentication required");
+    return;
+  }
 
-      const created = await runAuditedAction(
-        req,
-        { action: "slate.created", actorId: userId, resourceType: "slate" },
-        () =>
-          SlateModel.create({
-            title: body.title ?? "Untitled Slate",
-            ownerId: userId,
-            isPublic: body.isPublic ?? true,
-          }),
-        (slate) => ({
-          resourceId: slate._id.toString(),
-          statusCode: 201,
-          after: { title: slate.title, isPublic: slate.isPublic },
-        }),
-      );
+  const created = await runAuditedAction(
+    req,
+    { action: "slate.created", actorId: userId, resourceType: "slate" },
+    () =>
+      SlateModel.create({
+        ownerId: userId,
+      }),
+    (slate) => ({
+      resourceId: slate._id.toString(),
+      statusCode: 201,
+      after: { title: slate.title, isPublic: slate.isPublic },
+    }),
+  );
 
-      sendSuccess(res, 201, "Slate created.", {
-        slate: {
-          id: created._id.toString(),
-          title: created.title,
-          isPublic: created.isPublic,
-          starred: false,
-          createdAt: created.createdAt.toISOString(),
-          nodeCount: 0,
-          updatedAt: created.updatedAt.toISOString(),
-          previewNodes: [],
-        },
-      });
+  sendSuccess(res, 201, "Slate created.", {
+    slate: {
+      id: created._id.toString(),
+      title: created.title,
+      isPublic: created.isPublic,
+      starred: false,
+      createdAt: created.createdAt.toISOString(),
+      nodeCount: 0,
+      updatedAt: created.updatedAt.toISOString(),
+      previewNodes: [],
     },
-  ),
-);
+  });
+});
 
 slatesRouter.get(
-  "/{:slateId}",
+  "/:slateId",
   validateRequest(
     z.object({ params: SlateIdParamsSchema }),
     (req) => ({ params: req.params }),
@@ -633,10 +641,10 @@ slatesRouter.get(
         return;
       }
 
-      // Check access before loading nodes and edges so private canvas data is never read for a denial.
-      const [nodes, edges, star, users] = await Promise.all([
-        CanvasNodeModel.find({ slateId }).lean(),
-        CanvasEdgeModel.find({ slateId }).lean(),
+      // Check access before loading nodes and edges so private slate data is never read for a denial.
+      const [records, edges, star, users] = await Promise.all([
+        readSlateRecords(slateId),
+        SlateEdgeModel.find({ slateId }).lean(),
         // This lookup is personal; it doesn't read or change shared slate data.
         SlateStarModel.exists({ slateId, userId }),
         UserModel.find({ _id: { $in: slate.collaborators.map((person) => person.userId) } })
@@ -658,19 +666,7 @@ slatesRouter.get(
           })),
           starred: Boolean(star),
           updatedAt: slate.updatedAt.toISOString(),
-          nodes: nodes.map((n) => ({
-            id: n._id.toString(),
-            slateId: n.slateId.toString(),
-            type: n.type,
-            content: n.content,
-            position: n.position,
-            dimensions: n.dimensions,
-            tone: n.tone,
-            ...(n.color && { color: n.color }),
-            votes: n.votes,
-            version: n.version,
-            updatedAt: n.updatedAt.toISOString(),
-          })),
+          ...records,
           edges: edges.map((e) => ({
             id: e._id.toString(),
             slateId: e.slateId.toString(),
@@ -753,7 +749,7 @@ slatesRouter.patch(
         (role) => ({ after: { collaboratorRole: role } }),
       );
       await syncCollaboratorEditorAccess(params.slateId, params.userId, body.role);
-      await publishBoardChanged(params.slateId);
+      await publishSlateChanged(params.slateId);
       sendSuccess(res, 200, "Collaborator role updated.", {
         userId: params.userId,
         role: body.role,
@@ -836,7 +832,7 @@ slatesRouter.delete(
 );
 
 slatesRouter.patch(
-  "/{:slateId}",
+  "/:slateId",
   validateRequest(
     z.object({ params: SlateIdParamsSchema, body: UpdateSlateInputSchema }),
     (req) => ({ params: req.params, body: req.body }),
@@ -913,7 +909,7 @@ slatesRouter.patch(
 );
 
 slatesRouter.delete(
-  "/{:slateId}",
+  "/:slateId",
   validateRequest(
     z.object({ params: SlateIdParamsSchema }),
     (req) => ({ params: req.params }),
@@ -938,7 +934,7 @@ slatesRouter.delete(
             details: { reason: "only_owner_can_delete" },
           },
           async () => {
-            throw new HttpError(403, "Only the slate owner can delete this board");
+            throw new HttpError(403, "Only the slate owner can delete this slate");
           },
         );
         return;
@@ -954,18 +950,548 @@ slatesRouter.delete(
           before: { title: slate.title, isPublic: slate.isPublic ?? true },
         },
         async () => {
+          const slateNodes = await NodeModel.find({ slateId }).select("_id").lean();
           await Promise.all([
             SlateModel.findByIdAndDelete(slateId),
             // Remove personal stars too, so no orphaned star records remain.
             SlateStarModel.deleteMany({ slateId }),
-            CanvasNodeModel.deleteMany({ slateId }),
-            CanvasEdgeModel.deleteMany({ slateId }),
+            SlatePlacementModel.deleteMany({ slateId }),
+            NoteModel.deleteMany({ nodeId: { $in: slateNodes.map((node) => node._id) } }),
+            NodeModel.deleteMany({ slateId }),
+            NoteRevisionModel.deleteMany({ slateId }),
+            SlateActivityModel.deleteMany({ slateId }),
+            SlateHistoryModel.deleteMany({ slateId }),
+            SlateEdgeModel.deleteMany({ slateId }),
           ]);
         },
         () => ({ statusCode: 204, after: { deleted: true } }),
       );
 
       res.status(204).end();
+    },
+    [requireSlateAccess("editor")],
+  ),
+);
+
+const Params = z.object({ slateId: z.string().refine(Types.ObjectId.isValid) });
+const CursorPageQuery = z.object({
+  cursor: z.string().refine(Types.ObjectId.isValid).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(25),
+});
+const Change = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("create"),
+    mutationId: z.string().min(1),
+    note: NoteSchema.omit({
+      votes: true,
+      collaborationGeneration: true,
+      version: true,
+      updatedAt: true,
+    }).extend({
+      nodeId: z.string().refine(Types.ObjectId.isValid),
+      dimensions: NoteDimensionsInputSchema,
+    }),
+    placement: SlatePlacementSchema.omit({ id: true, version: true, updatedAt: true }),
+  }),
+  z
+    .object({
+      kind: z.literal("update"),
+      mutationId: z.string().min(1),
+      nodeId: z.string().refine(Types.ObjectId.isValid),
+      version: z.number().int().nonnegative(),
+      noteChanges: z.object({
+        content: z.string().optional(),
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .nullable()
+          .optional(),
+        dimensions: NoteDimensionsInputSchema.optional(),
+      }),
+      placementChanges: z
+        .object({ position: z.object({ x: z.number(), y: z.number() }) })
+        .optional(),
+    })
+    .refine(
+      (value) => Object.keys(value.noteChanges).length > 0 || value.placementChanges !== undefined,
+    ),
+  z.object({
+    kind: z.literal("delete"),
+    mutationId: z.string().min(1),
+    nodeId: z.string().refine(Types.ObjectId.isValid),
+    version: z.number().int().nonnegative(),
+  }),
+]);
+const EdgeChange = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("create"),
+    mutationId: z.string().min(1).optional(),
+    edge: SlateEdgeSchema.extend({
+      id: z.string().refine(Types.ObjectId.isValid),
+      slateId: z.string().refine(Types.ObjectId.isValid),
+      sourceNodeId: z.string().refine(Types.ObjectId.isValid),
+      targetNodeId: z.string().refine(Types.ObjectId.isValid),
+    }),
+  }),
+  z.object({
+    kind: z.literal("update"),
+    mutationId: z.string().min(1).optional(),
+    edgeId: z.string().refine(Types.ObjectId.isValid),
+    label: z.string().trim().max(MAX_EDGE_LABEL_LENGTH).nullable(),
+  }),
+  z.object({
+    kind: z.literal("delete"),
+    mutationId: z.string().min(1).optional(),
+    edgeId: z.string().refine(Types.ObjectId.isValid),
+  }),
+]);
+
+// Note revisions form an independent timeline from the slate activity stream.
+slatesRouter.get(
+  "/:slateId/notes/:nodeId/history",
+  validateRequest(
+    z.object({
+      params: z.object({
+        slateId: z.string().refine(Types.ObjectId.isValid),
+        nodeId: z.string().refine(Types.ObjectId.isValid),
+      }),
+      query: CursorPageQuery,
+    }),
+    (req) => ({ params: req.params, query: req.query }),
+    async (_req, res, { params, query }) => {
+      if (!(await NodeModel.exists({ _id: params.nodeId, slateId: params.slateId, type: "note" })))
+        return sendGeneralError(res, 404, "Note not found.");
+      const cursor = query.cursor
+        ? await NoteRevisionModel.findOne({
+            _id: query.cursor,
+            slateId: params.slateId,
+            nodeId: params.nodeId,
+          })
+            .select("createdAt")
+            .lean()
+        : null;
+      if (query.cursor && !cursor)
+        return sendGeneralError(res, 400, "Invalid note history cursor.");
+      const filter = cursor
+        ? {
+            slateId: params.slateId,
+            nodeId: params.nodeId,
+            $or: [
+              { createdAt: { $lt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, _id: { $lt: cursor._id } },
+            ],
+          }
+        : { slateId: params.slateId, nodeId: params.nodeId };
+      const rows = await NoteRevisionModel.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(query.limit + 1)
+        .lean();
+      const hasMore = rows.length > query.limit;
+      const revisions = rows.slice(0, query.limit);
+      sendSuccess(res, 200, "Note history retrieved.", {
+        revisions: revisions.map((revision) => ({
+          id: revision._id.toString(),
+          actorId: revision.actorId,
+          actorName: revision.actorName,
+          content: revision.content,
+          color: revision.color ?? DEFAULT_NOTE_COLOR,
+          dimensions: revision.dimensions,
+          sourceRevisionId: revision.sourceRevisionId ?? null,
+          createdAt: revision.createdAt.toISOString(),
+        })),
+        nextCursor: hasMore ? revisions.at(-1)?._id.toString() : null,
+      });
+    },
+    [requireSlateAccess("viewer")],
+  ),
+);
+
+slatesRouter.post(
+  "/:slateId/notes/:nodeId/history/:revisionId/restore",
+  validateRequest(
+    z.object({
+      params: z.object({
+        slateId: z.string().refine(Types.ObjectId.isValid),
+        nodeId: z.string().refine(Types.ObjectId.isValid),
+        revisionId: z.string().refine(Types.ObjectId.isValid),
+      }),
+    }),
+    (req) => ({ params: req.params }),
+    async (req, res, { params }) => {
+      const actor = req.user;
+      if (!actor) return sendGeneralError(res, 401, "Authentication required");
+      const source = await NoteRevisionModel.findOne({
+        _id: params.revisionId,
+        slateId: params.slateId,
+        nodeId: params.nodeId,
+      }).lean();
+      if (!source) return sendGeneralError(res, 404, "Note revision not found.");
+      const slateNode = await NodeModel.findOne({
+        _id: params.nodeId,
+        slateId: params.slateId,
+        type: "note",
+      }).lean();
+      const current = slateNode && (await NoteModel.findOne({ nodeId: params.nodeId }).lean());
+      if (!current) return sendGeneralError(res, 404, "Note not found.");
+      const generation = (current.collaborationGeneration ?? 0) + 1;
+      const node = await NoteModel.findOneAndUpdate(
+        {
+          nodeId: params.nodeId,
+          collaborationGeneration: current.collaborationGeneration ?? 0,
+        },
+        {
+          $set: {
+            content: source.content,
+            color: source.color ?? DEFAULT_NOTE_COLOR,
+            dimensions: source.dimensions ?? DEFAULT_NOTE_DIMENSIONS,
+            collaborationState: null,
+            collaborationVersion: 0,
+            collaborationSeedOwner: null,
+            collaborationSeedAt: null,
+            updatedBy: actor.id,
+            historyRedoIds: [],
+            collaborationGeneration: generation,
+            historyUndoIds: current.currentRevisionId
+              ? [...(current.historyUndoIds ?? []), current.currentRevisionId]
+              : (current.historyUndoIds ?? []),
+          },
+          $inc: { version: 1 },
+        },
+        { returnDocument: "after" },
+      ).lean();
+      if (!node) return sendGeneralError(res, 404, "Note not found.");
+      const restoredRevision = await NoteRevisionModel.create({
+        slateId: params.slateId,
+        nodeId: params.nodeId,
+        actorId: actor.id,
+        actorName: actor.name,
+        content: source.content,
+        color: source.color ?? DEFAULT_NOTE_COLOR,
+        dimensions: source.dimensions ?? DEFAULT_NOTE_DIMENSIONS,
+        sourceRevisionId: source._id.toString(),
+        generation,
+      });
+      await NoteModel.updateOne(
+        {
+          nodeId: params.nodeId,
+          collaborationGeneration: generation,
+          version: node.version,
+          content: node.content,
+        },
+        { $set: { currentRevisionId: String(restoredRevision) } },
+      );
+      publishNoteHistoryReset(params.slateId, params.nodeId, node.collaborationGeneration);
+      await publishSlateChanged(params.slateId);
+      sendSuccess(res, 200, "Note revision restored.", {
+        revisionId: String(restoredRevision),
+        content: node.content,
+        generation: node.collaborationGeneration,
+      });
+    },
+    [requireSlateAccess("editor")],
+  ),
+);
+
+slatesRouter.post(
+  "/:slateId/notes/:nodeId/history/step",
+  validateRequest(
+    z.object({
+      params: z.object({
+        slateId: z.string().refine(Types.ObjectId.isValid),
+        nodeId: z.string().refine(Types.ObjectId.isValid),
+      }),
+      body: z.object({ direction: z.enum(["undo", "redo"]) }),
+    }),
+    (req) => ({ params: req.params, body: req.body }),
+    async (req, res, { params, body }) => {
+      const actor = req.user;
+      if (!actor) return sendGeneralError(res, 401, "Authentication required");
+      const slateNode = await NodeModel.findOne({
+        _id: params.nodeId,
+        slateId: params.slateId,
+        type: "note",
+      }).lean();
+      const note = slateNode && (await NoteModel.findOne({ nodeId: params.nodeId }).lean());
+      if (!note) return sendGeneralError(res, 404, "Note not found.");
+      const undoIds = [...(note.historyUndoIds ?? [])];
+      const redoIds = [...(note.historyRedoIds ?? [])];
+      const targetId = body.direction === "undo" ? undoIds.pop() : redoIds.pop();
+      if (!targetId)
+        return sendGeneralError(res, 409, `Nothing to ${body.direction} for this note.`);
+      const target = await NoteRevisionModel.findOne({
+        _id: targetId,
+        slateId: params.slateId,
+        nodeId: params.nodeId,
+      }).lean();
+      if (!target) return sendGeneralError(res, 409, "This note revision is unavailable.");
+      const currentId = note.currentRevisionId;
+      if (currentId) (body.direction === "undo" ? redoIds : undoIds).push(currentId);
+      const generation = (note.collaborationGeneration ?? 0) + 1;
+      const restored = await NoteModel.findOneAndUpdate(
+        {
+          nodeId: params.nodeId,
+          collaborationGeneration: note.collaborationGeneration ?? 0,
+        },
+        {
+          $set: {
+            content: target.content,
+            color: target.color ?? DEFAULT_NOTE_COLOR,
+            dimensions: target.dimensions,
+            updatedBy: actor.id,
+            collaborationState: null,
+            collaborationVersion: 0,
+            collaborationSeedOwner: null,
+            collaborationSeedAt: null,
+            collaborationGeneration: generation,
+            historyUndoIds: undoIds,
+            historyRedoIds: redoIds,
+          },
+          $inc: { version: 1 },
+        },
+        { returnDocument: "after" },
+      ).lean();
+      if (!restored)
+        return sendGeneralError(res, 409, "The note changed while history was being restored.");
+      const revision = await NoteRevisionModel.create({
+        slateId: params.slateId,
+        nodeId: params.nodeId,
+        actorId: actor.id,
+        actorName: actor.name,
+        content: restored.content,
+        color: restored.color ?? DEFAULT_NOTE_COLOR,
+        dimensions: restored.dimensions ?? DEFAULT_NOTE_DIMENSIONS,
+        sourceRevisionId: target._id.toString(),
+        generation,
+      });
+      await NoteModel.updateOne(
+        {
+          nodeId: params.nodeId,
+          collaborationGeneration: generation,
+          version: restored.version,
+          content: restored.content,
+        },
+        { $set: { currentRevisionId: String(revision) } },
+      );
+      publishNoteHistoryReset(params.slateId, params.nodeId, generation);
+      await publishSlateChanged(params.slateId);
+      sendSuccess(res, 200, `Note history ${body.direction} completed.`, {
+        content: restored.content,
+        revisionId: String(revision),
+        generation,
+      });
+    },
+    [requireSlateAccess("editor")],
+  ),
+);
+
+// Save one connection change at a time so offline retries and repeated requests do not duplicate edges.
+slatesRouter.post(
+  "/:slateId/edges",
+  validateRequest(
+    z.object({ params: Params, body: EdgeChange }),
+    (req) => ({ params: req.params, body: req.body }),
+    async (req, res, { params, body }) => {
+      const slateId = params.slateId;
+      const actor = req.user;
+      if (!actor) return sendGeneralError(res, 401, "Authentication required");
+      if (body.mutationId) {
+        const { mutationId, ...change } = body;
+        const result = await applySlateMutationOnSlate(
+          slateId,
+          { entity: "edge", mutationId, change },
+          { id: actor.id, name: actor.name },
+        );
+        return sendSuccess(res, body.kind === "create" ? 201 : 200, "Connection saved.", result);
+      }
+      let before: ReturnType<typeof edgeSnapshot> | null = null;
+      let after: ReturnType<typeof edgeSnapshot> | null = null;
+      let action: "edge.created" | "edge.updated" | "edge.deleted";
+
+      if (body.kind === "create") {
+        // A connection must stay on this slate and join two different notes that are already here.
+        if (body.edge.slateId !== slateId)
+          return sendGeneralError(res, 400, "Connection belongs to another slate");
+        if (body.edge.sourceNodeId === body.edge.targetNodeId)
+          return sendGeneralError(res, 400, "A note cannot connect to itself");
+        const existingById = await SlateEdgeModel.findOne({ _id: body.edge.id, slateId });
+        if (existingById) {
+          const existing = edgeSnapshot(existingById);
+          if (
+            existing.sourceNodeId !== body.edge.sourceNodeId ||
+            existing.targetNodeId !== body.edge.targetNodeId
+          ) {
+            return sendGeneralError(res, 409, "Connection ID is already in use");
+          }
+          return sendSuccess(res, 200, "Connection already saved.", { edge: existing });
+        }
+        const endpoints = await SlatePlacementModel.countDocuments({
+          slateId,
+          nodeId: { $in: [body.edge.sourceNodeId, body.edge.targetNodeId] },
+        });
+        if (endpoints !== 2)
+          return sendGeneralError(
+            res,
+            400,
+            "Both connection endpoints must be notes on this slate",
+          );
+        if (
+          await SlateEdgeModel.exists({
+            slateId,
+            sourceNodeId: body.edge.sourceNodeId,
+            targetNodeId: body.edge.targetNodeId,
+          })
+        ) {
+          return sendGeneralError(res, 409, "Those notes are already connected in that direction");
+        }
+        const created = await SlateEdgeModel.create({
+          _id: new Types.ObjectId(body.edge.id),
+          slateId,
+          sourceNodeId: body.edge.sourceNodeId,
+          targetNodeId: body.edge.targetNodeId,
+          ...(body.edge.label && { label: body.edge.label }),
+        });
+        after = edgeSnapshot(created);
+        action = "edge.created";
+      } else {
+        const current = await SlateEdgeModel.findOne({ _id: body.edgeId, slateId });
+        if (!current) {
+          if (body.kind === "delete" || body.kind === "update") {
+            return sendSuccess(res, 200, "Connection is already removed.", { edge: null });
+          }
+          return sendGeneralError(res, 404, "Connection not found");
+        }
+        before = edgeSnapshot(current);
+        if (body.kind === "update") {
+          if ((current.label ?? null) === body.label) {
+            return sendSuccess(res, 200, "Connection label already saved.", { edge: before });
+          }
+          if (body.label === null || body.label.length === 0) current.set("label", undefined);
+          else current.label = body.label;
+          await current.save();
+          after = edgeSnapshot(current);
+          action = "edge.updated";
+        } else {
+          await SlateEdgeModel.deleteOne({ _id: body.edgeId, slateId });
+          action = "edge.deleted";
+        }
+      }
+
+      // A fresh edit branches history, so actions previously undone can no longer be replayed.
+      await SlateHistoryModel.updateMany(
+        { slateId, historyAction: "undo", redoAvailable: true },
+        { $set: { redoAvailable: false } },
+      );
+      const recordEdge = after ?? before;
+      if (!recordEdge) return sendGeneralError(res, 500, "Could not save connection");
+      await recordSlateActivity({
+        slateId,
+        actorId: actor.id,
+        actorName: actor.name,
+        action,
+        nodeId: recordEdge.sourceNodeId,
+        summary:
+          action === "edge.created"
+            ? "connected two notes"
+            : action === "edge.updated"
+              ? "updated a connection label"
+              : "removed a connection",
+        before,
+        after,
+        nodeVersion: null,
+      });
+      await publishSlateChanged(slateId);
+      return sendSuccess(res, body.kind === "create" ? 201 : 200, "Connection saved.", {
+        edge: after,
+      });
+    },
+    [requireSlateAccess("editor")],
+  ),
+);
+
+function edgeSnapshot(edge: {
+  _id: Types.ObjectId;
+  slateId: Types.ObjectId;
+  sourceNodeId: Types.ObjectId;
+  targetNodeId: Types.ObjectId;
+  label?: string | null;
+}) {
+  return {
+    id: edge._id.toString(),
+    slateId: edge.slateId.toString(),
+    sourceNodeId: edge.sourceNodeId.toString(),
+    targetNodeId: edge.targetNodeId.toString(),
+    ...(edge.label && { label: edge.label }),
+  };
+}
+
+slatesRouter.get(
+  "/:slateId/activity",
+  validateRequest(
+    z.object({ params: Params, query: CursorPageQuery }),
+    (req) => ({ params: req.params, query: req.query }),
+    async (_req, res, { params, query }) => {
+      const slateId = params.slateId;
+      const cursor = query.cursor
+        ? await SlateActivityModel.findOne({ _id: query.cursor, slateId })
+            .select("createdAt")
+            .lean()
+        : null;
+      if (query.cursor && !cursor) return sendGeneralError(res, 400, "Invalid activity cursor.");
+      const filter = cursor
+        ? {
+            slateId,
+            $or: [
+              { createdAt: { $lt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, _id: { $lt: cursor._id } },
+            ],
+          }
+        : { slateId };
+      const rows = await SlateActivityModel.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(query.limit + 1)
+        .lean();
+      const hasMore = rows.length > query.limit;
+      const page = rows.slice(0, query.limit);
+      sendSuccess(res, 200, "Slate activity retrieved.", {
+        activities: page.map((row) => ({
+          id: row._id.toString(),
+          actorId: row.actorId,
+          actorName: row.actorName,
+          action: row.action,
+          nodeId: row.nodeId,
+          summary: row.summary,
+          before: row.before,
+          after: row.after,
+          nodeVersion: row.nodeVersion,
+          undoneAt: row.undoneAt?.toISOString() ?? null,
+          historyAction: row.historyAction ?? null,
+          targetActivityId: row.targetActivityId ?? null,
+          redoAvailable: row.redoAvailable ?? false,
+          createdAt: row.createdAt.toISOString(),
+        })),
+        nextCursor: hasMore ? page.at(-1)?._id.toString() : null,
+      });
+    },
+    [requireSlateAccess("viewer")],
+  ),
+);
+
+// Slate writes and their activity records share one endpoint so the feed only shows saved changes.
+slatesRouter.post(
+  "/:slateId/changes",
+  validateRequest(
+    z.object({ params: Params, body: Change }),
+    (req) => ({ params: req.params, body: req.body }),
+    async (req, res, { params, body }) => {
+      const actor = req.user;
+      if (!actor) return sendGeneralError(res, 401, "Authentication required");
+      const { mutationId, ...change } = body;
+      const result = await applySlateMutationOnSlate(
+        params.slateId,
+        { entity: "slate", mutationId, change },
+        { id: actor.id, name: actor.name },
+      );
+      return sendSuccess(res, body.kind === "create" ? 201 : 200, "Slate change saved.", result);
     },
     [requireSlateAccess("editor")],
   ),

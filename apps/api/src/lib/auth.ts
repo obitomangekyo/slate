@@ -1,11 +1,8 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
-import type { AuthUser } from "@slate/shared";
+import { type AuthUser, UserSchema } from "@slate/shared";
 import type { CookieOptions, Response } from "express";
 import { jwtVerify, SignJWT } from "jose";
 import { env } from "#/env";
-
-const scryptAsync = promisify(scrypt);
 
 // Convert secret strings to the byte format jose expects for signing tokens.
 const ACCESS_SECRET = new TextEncoder().encode(env.JWT_ACCESS_SECRET);
@@ -23,10 +20,19 @@ const BASE_COOKIE_OPTIONS: CookieOptions = {
   secure: isProd,
 };
 
+function deriveKey(password: string, salt: string, length: number) {
+  return new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, length, (error, key) => {
+      if (error) reject(error);
+      else resolve(key);
+    });
+  });
+}
+
 export async function hashPassword(password: string) {
   // A new random salt makes identical passwords produce different stored hashes.
   const salt = randomBytes(16).toString("hex");
-  const derivedKey = (await scryptAsync(password, salt, 64)) as Buffer;
+  const derivedKey = await deriveKey(password, salt, 64);
   return `${salt}:${derivedKey.toString("hex")}`;
 }
 
@@ -36,7 +42,7 @@ export async function verifyPassword(password: string, storedHash: string) {
   if (!salt || !keyHex) return false;
 
   const keyBuffer = Buffer.from(keyHex, "hex");
-  const derivedKey = (await scryptAsync(password, salt, 64)) as Buffer;
+  const derivedKey = await deriveKey(password, salt, 64);
 
   // Compare equal-length buffers in constant time to avoid leaking match details.
   if (keyBuffer.length !== derivedKey.length) return false;
@@ -76,13 +82,13 @@ export async function verifyAccessToken(token: string) {
     if (!payload.sub || typeof payload.email !== "string" || typeof payload.name !== "string") {
       return null;
     }
-    // Keep only the fields the web app needs to identify the signed-in user.
-    return {
+    const user = UserSchema.safeParse({
       id: payload.sub,
       email: payload.email,
       name: payload.name,
-      color: payload.color as AuthUser["color"],
-    };
+      color: payload.color,
+    });
+    return user.success ? user.data : null;
   } catch {
     return null;
   }
