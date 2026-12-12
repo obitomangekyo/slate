@@ -240,7 +240,7 @@ authRouter.post(
 
 // Replace an expiring access token using the longer-lived refresh cookie.
 authRouter.post("/refresh", async (req, res) => {
-  const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+  const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME];
   const session = await runAuditedAction(
     req,
     { action: "auth.session_refreshed", resourceType: "user" },
@@ -257,7 +257,7 @@ authRouter.post("/refresh", async (req, res) => {
 
 // Revoke the saved refresh token and remove both cookies from this browser.
 authRouter.post("/logout", async (req, res) => {
-  const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+  const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME];
   await runAuditedAction(
     req,
     { action: "auth.logout", resourceType: "user" },

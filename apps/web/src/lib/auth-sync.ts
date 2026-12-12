@@ -2,7 +2,7 @@ const AUTH_SYNC_KEY = "slate:auth-changed";
 const AUTH_SYNC_CHANNEL = "slate-auth";
 
 function getBrowserWindow(): Window | undefined {
-  const browser = (globalThis as unknown as { window?: Window }).window;
+  const browser = globalThis.window;
   return browser;
 }
 

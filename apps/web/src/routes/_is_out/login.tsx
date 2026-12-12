@@ -5,7 +5,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { GoogleCircle, Mail, WarningCircle } from "iconoir-react";
 import { REGEXP_ONLY_DIGITS_AND_CHARS } from "input-otp";
 import { useCallback, useState } from "react";
-import { Controller, type ControllerProps, useForm } from "react-hook-form";
+import { Controller, type ControllerProps, type FieldPath, useForm } from "react-hook-form";
 import { z } from "zod";
 import { AuthFormTransition } from "#/components/auth/auth-form-transition";
 import { AuthPending } from "#/components/auth/auth-pending";
@@ -26,7 +26,15 @@ import {
 import { notifyAuthChanged } from "#/lib/auth-sync";
 import type { VerifyEmailInput } from "#/types/auth";
 
-const verificationSlots = ["first", "second", "third", "fourth", "fifth", "sixth"] as const;
+const verificationSlots: readonly ["first", "second", "third", "fourth", "fifth", "sixth"] = [
+  "first",
+  "second",
+  "third",
+  "fourth",
+  "fifth",
+  "sixth",
+];
+const loginErrorFields: readonly FieldPath<LoginInput>[] = ["email", "password"];
 
 // Login accepts only the navigation target and error code returned by OAuth.
 const loginSearchSchema = z.object({
@@ -103,7 +111,7 @@ function RouteComponent() {
           setCode("");
           return;
         }
-        handleFormApiError(err, setError, "Sign in failed");
+        handleFormApiError(err, setError, "Sign in failed", loginErrorFields);
       },
     });
   };
@@ -122,7 +130,7 @@ function RouteComponent() {
         onSuccess: () => navigate({ to: redirectTo || "/" }),
         onError: (error) => {
           setCode("");
-          handleFormApiError(error, setError, "Could not verify your email");
+          handleFormApiError(error, setError, "Could not verify your email", loginErrorFields);
         },
       });
     },
@@ -139,7 +147,8 @@ function RouteComponent() {
         onSuccess: () => {
           setCode("");
         },
-        onError: (error) => handleFormApiError(error, setError, "Could not resend your code"),
+        onError: (error) =>
+          handleFormApiError(error, setError, "Could not resend your code", loginErrorFields),
       },
     );
   }, [resendCooldown, resendMutation, setError, verification]);

@@ -6,17 +6,30 @@ type Props = {
 };
 
 // Keep the drawing measurements together so the five segments stay evenly spaced.
-const RING = {
+const RING: {
+  size: number;
+  segmentCount: number;
+  radiusRatio: number;
+  strokeRatio: number;
+  firstDashCenterDegrees: number;
+  dashGapDegrees: number;
+} = {
   size: 20,
   segmentCount: 5,
   radiusRatio: 0.41,
   strokeRatio: 0.1,
   firstDashCenterDegrees: 234,
   dashGapDegrees: 18,
-} as const;
+};
 
 const SEGMENT_COUNT = RING.segmentCount;
-const SEGMENT_KEYS = ["first", "second", "third", "fourth", "fifth"] as const;
+const SEGMENT_KEYS: readonly ["first", "second", "third", "fourth", "fifth"] = [
+  "first",
+  "second",
+  "third",
+  "fourth",
+  "fifth",
+];
 const CENTER = RING.size / 2;
 const RADIUS = RING.size * RING.radiusRatio;
 const STROKE_WIDTH = RING.size * RING.strokeRatio;

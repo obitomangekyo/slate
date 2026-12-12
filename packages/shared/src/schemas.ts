@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { EmailInputSchema } from "#/auth";
 import {
+  DEFAULT_NOTE_COLOR,
   MAX_EDGE_LABEL_LENGTH,
   MAX_NOTE_CONTENT_LENGTH,
   MAX_SLATE_TITLE_LENGTH,
   MIN_NOTE_DIMENSIONS,
   MIN_SLATE_TITLE_LENGTH,
-  NODE_TONES,
 } from "#/constants";
 
-// Shared shapes keep canvas data consistent between the browser and API.
+// Shared shapes keep slate data consistent between the browser and API.
 export const PointSchema = z.object({
   x: z.number(),
   y: z.number(),
@@ -17,7 +17,7 @@ export const PointSchema = z.object({
 
 export type Point = z.infer<typeof PointSchema>;
 
-// Canvas snapshots also accept dimensions saved before the editor minimum grew.
+// Slate snapshots also accept dimensions saved before the editor minimum grew.
 export const DimensionsSchema = z.object({
   // Preserve historical saved notes; new size changes use NoteDimensionsInputSchema.
   width: z.number().min(160),
@@ -31,32 +31,118 @@ export const NoteDimensionsInputSchema = z.object({
   height: z.number().min(MIN_NOTE_DIMENSIONS.height),
 });
 
-export const NodeToneSchema = z.enum(NODE_TONES);
+// Every slate item has a generic identity and belongs to a slate through this record.
+export const NodeSchema = z.object({
+  id: z.string().min(1),
+  slateId: z.string().min(1),
+  type: z.string().min(1),
+});
+export type Node = z.infer<typeof NodeSchema>;
 
-export type NodeTone = z.infer<typeof NodeToneSchema>;
-
-// This is the data shape sent between the canvas, API, and database layer.
-export const CanvasNodeSchema = z.object({
+// A note node is the joined slate shape: note details plus its slate-owned position.
+export const SlateNoteNodeSchema = z.object({
   id: z.string().min(1),
   slateId: z.string().min(1),
   type: z.literal("note"),
   content: z.string().max(MAX_NOTE_CONTENT_LENGTH),
   position: PointSchema,
   dimensions: DimensionsSchema,
-  tone: NodeToneSchema,
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
-    .optional(),
+    .default(DEFAULT_NOTE_COLOR),
   votes: z.array(z.string()),
   version: z.number().int().nonnegative(),
   updatedAt: z.iso.datetime(),
 });
 
-export type CanvasNode = z.infer<typeof CanvasNodeSchema>;
+export type SlateNoteNode = z.infer<typeof SlateNoteNodeSchema>;
 
-// Edges reference note IDs instead of copying note contents.
-export const CanvasEdgeSchema = z.object({
+// Persisted/API records follow ownership: notes carry authored state, placements carry slate state.
+export const NoteSchema = z.object({
+  nodeId: z.string().min(1),
+  content: z.string().max(MAX_NOTE_CONTENT_LENGTH),
+  dimensions: DimensionsSchema,
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .default(DEFAULT_NOTE_COLOR),
+  votes: z.array(z.string()),
+  collaborationGeneration: z.number().int().nonnegative(),
+  version: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime(),
+});
+export type Note = z.infer<typeof NoteSchema>;
+
+export const SlatePlacementSchema = z.object({
+  id: z.string().min(1),
+  slateId: z.string().min(1),
+  nodeId: z.string().min(1),
+  position: PointSchema,
+  version: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime(),
+});
+export type SlatePlacement = z.infer<typeof SlatePlacementSchema>;
+
+// Other node types can be placed on a slate without note-specific content.
+export const GenericSlateNodeSchema = NodeSchema.extend({
+  position: PointSchema,
+  version: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime(),
+}).refine((node) => node.type !== "note");
+
+export const SlateNodeSchema = z.union([SlateNoteNodeSchema, GenericSlateNodeSchema]);
+export type SlateNode = z.infer<typeof SlateNodeSchema>;
+
+// The server validates the full union; the slate uses this type guard to dispatch rendering.
+export function isSlateNote(node: SlateNode): node is SlateNoteNode {
+  return node.type === "note";
+}
+
+// Join normalized records at the slate boundary; slate code still renders notes today.
+export function joinSlateNodes(
+  nodes: Node[],
+  notes: Note[],
+  placements: SlatePlacement[],
+): SlateNode[] {
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const notesById = new Map(notes.map((note) => [note.nodeId, note]));
+  return placements.flatMap((placement) => {
+    const node = nodesById.get(placement.nodeId);
+    if (!node) return [];
+    if (node.type === "note") {
+      const note = notesById.get(node.id);
+      if (!note) return [];
+      return [
+        {
+          id: node.id,
+          slateId: node.slateId,
+          type: "note",
+          content: note.content,
+          position: placement.position,
+          dimensions: note.dimensions,
+          color: note.color ?? DEFAULT_NOTE_COLOR,
+          votes: note.votes,
+          version: placement.version,
+          updatedAt: placement.updatedAt,
+        },
+      ];
+    }
+    return [
+      {
+        id: node.id,
+        slateId: node.slateId,
+        type: node.type,
+        position: placement.position,
+        version: placement.version,
+        updatedAt: placement.updatedAt,
+      },
+    ];
+  });
+}
+
+// Edges reference generic node IDs instead of copying node data.
+export const SlateEdgeSchema = z.object({
   id: z.string().min(1),
   slateId: z.string().min(1),
   sourceNodeId: z.string().min(1),
@@ -65,7 +151,7 @@ export const CanvasEdgeSchema = z.object({
   label: z.string().trim().max(MAX_EDGE_LABEL_LENGTH).optional(),
 });
 
-export type CanvasEdge = z.infer<typeof CanvasEdgeSchema>;
+export type SlateEdge = z.infer<typeof SlateEdgeSchema>;
 
 // Slate metadata is the small summary used in lists and navigation.
 export const SlateMetaSchema = z.object({
@@ -124,14 +210,14 @@ export const SlateDetailSchema = SlateMetaSchema.extend({
       role: z.enum(["editor", "viewer"]),
     }),
   ),
-  nodes: z.array(CanvasNodeSchema),
-  edges: z.array(CanvasEdgeSchema),
+  nodes: z.array(SlateNodeSchema),
+  edges: z.array(SlateEdgeSchema),
 });
 
 export type SlateDetail = z.infer<typeof SlateDetailSchema>;
 
-// Activity rows describe saved changes in words suitable for the board history panel.
-export const BoardActivitySchema = z.object({
+// Activity rows describe saved changes in words suitable for the slate history panel.
+export const SlateActivitySchema = z.object({
   id: z.string(),
   actorId: z.string(),
   actorName: z.string(),
@@ -139,7 +225,7 @@ export const BoardActivitySchema = z.object({
     "note.created",
     "note.edited",
     "note.moved",
-    "note.tone_changed",
+    "note.color_changed",
     "note.resized",
     "note.deleted",
     "note.restored",
@@ -158,42 +244,52 @@ export const BoardActivitySchema = z.object({
   redoAvailable: z.boolean().optional(),
   createdAt: z.iso.datetime(),
 });
-export type BoardActivity = z.infer<typeof BoardActivitySchema>;
+export type SlateActivity = z.infer<typeof SlateActivitySchema>;
 
-// Socket acknowledgements return the exact board effect so the initiating view can update at once.
-export const BoardUndoResultSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("node"), node: CanvasNodeSchema, message: z.string() }),
+// Socket acknowledgements return the exact slate effect so the initiating view can update at once.
+export const SlateUndoResultSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("slate"),
+    node: SlateNoteNodeSchema,
+    message: z.string(),
+  }),
   z.object({ kind: z.literal("deleted"), nodeId: z.string(), message: z.string() }),
   z.object({
     kind: z.literal("edge"),
-    edge: CanvasEdgeSchema.nullable(),
+    edge: SlateEdgeSchema.nullable(),
     edgeId: z.string(),
     message: z.string(),
   }),
 ]);
-export type BoardUndoResult = z.infer<typeof BoardUndoResultSchema>;
+export type SlateUndoResult = z.infer<typeof SlateUndoResultSchema>;
 
-export const BoardMutationSchema = z.discriminatedUnion("entity", [
-  // Keep saves small and reject empty edits before they reach the board history.
+export const SlateMutationSchema = z.discriminatedUnion("entity", [
+  // Keep saves small and reject empty edits before they reach the slate history.
   z.object({
-    entity: z.literal("node"),
+    entity: z.literal("slate"),
     mutationId: z.string().min(1),
     change: z.discriminatedUnion("kind", [
       z.object({
         kind: z.literal("create"),
-        node: CanvasNodeSchema.omit({ version: true, updatedAt: true }).extend({
-          id: z.string().min(1),
-          dimensions: NoteDimensionsInputSchema,
+        note: NoteSchema.omit({
+          votes: true,
+          collaborationGeneration: true,
+          version: true,
+          updatedAt: true,
+        }).extend({ dimensions: NoteDimensionsInputSchema }),
+        placement: z.object({
+          slateId: z.string().min(1),
+          nodeId: z.string().min(1),
+          position: PointSchema,
         }),
       }),
-      z.object({
-        kind: z.literal("update"),
-        nodeId: z.string().min(1),
-        version: z.number().int().nonnegative(),
-        changes: z
-          .object({
+      z
+        .object({
+          kind: z.literal("update"),
+          nodeId: z.string().min(1),
+          version: z.number().int().nonnegative(),
+          noteChanges: z.object({
             content: z.string().optional(),
-            tone: NodeToneSchema.optional(),
             color: z
               .string()
               .regex(/^#[0-9a-fA-F]{6}$/)
@@ -201,9 +297,13 @@ export const BoardMutationSchema = z.discriminatedUnion("entity", [
               .optional(),
             position: PointSchema.optional(),
             dimensions: NoteDimensionsInputSchema.optional(),
-          })
-          .refine((value) => Object.keys(value).length > 0),
-      }),
+          }),
+          placementChanges: z.object({ position: PointSchema }).optional(),
+        })
+        .refine(
+          (value) =>
+            Object.keys(value.noteChanges).length > 0 || value.placementChanges !== undefined,
+        ),
       z.object({
         kind: z.literal("delete"),
         nodeId: z.string().min(1),
@@ -216,7 +316,7 @@ export const BoardMutationSchema = z.discriminatedUnion("entity", [
     mutationId: z.string().min(1),
     // Connections are one-way: these actions create, rename, or remove an arrow.
     change: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("create"), edge: CanvasEdgeSchema }),
+      z.object({ kind: z.literal("create"), edge: SlateEdgeSchema }),
       z.object({
         kind: z.literal("update"),
         edgeId: z.string().min(1),
@@ -226,7 +326,7 @@ export const BoardMutationSchema = z.discriminatedUnion("entity", [
     ]),
   }),
 ]);
-export type BoardMutation = z.infer<typeof BoardMutationSchema>;
+export type SlateMutation = z.infer<typeof SlateMutationSchema>;
 
 export const SlateSummarySchema = SlateMetaSchema.extend({
   createdAt: z.iso.datetime(),
@@ -237,11 +337,10 @@ export const SlateSummarySchema = SlateMetaSchema.extend({
       content: z.string(),
       position: PointSchema,
       dimensions: DimensionsSchema,
-      tone: NodeToneSchema,
       color: z
         .string()
         .regex(/^#[0-9a-fA-F]{6}$/)
-        .optional(),
+        .default(DEFAULT_NOTE_COLOR),
     }),
   ),
 });

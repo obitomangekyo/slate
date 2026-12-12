@@ -3,7 +3,7 @@ import type { HydratedDocument } from "mongoose";
 import type { UserDocument } from "#/models/user";
 
 export function pickCursorColor() {
-  // Pick from the shared palette so user cursors match colors used by the board.
+  // Pick from the shared palette so user cursors match colors used by the slate.
   const index = Math.floor(Math.random() * CURSOR_COLORS.length);
   return CURSOR_COLORS[index] ?? "#36584F";
 }

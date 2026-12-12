@@ -17,13 +17,13 @@ import {
 import { Button } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
-import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/board/note-content";
-import type { SlatePresence } from "#/lib/board-socket";
+import { NOTE_CONTENT_CLASS_NAME, sanitizeNoteContent } from "#/features/slate/note-content";
+import type { SlatePresence } from "#/lib/slate-socket";
 import { useToggleStarredMutation } from "#/lib/slates";
 
 function SlatePreview({ slate }: { slate: SlateSummary }) {
   const [previewRef, previewRect] = useMeasure<HTMLDivElement>();
-  const boardBounds = useMemo(() => {
+  const slateBounds = useMemo(() => {
     if (slate.previewNodes.length === 0) return { x: 0, y: 0, width: 1, height: 1 };
     const left = Math.min(...slate.previewNodes.map((node) => node.position.x));
     const top = Math.min(...slate.previewNodes.map((node) => node.position.y));
@@ -43,42 +43,42 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
   }, [slate.previewNodes]);
   const scale = Math.min(
     1,
-    (previewRect.width - 20) / boardBounds.width,
-    (previewRect.height - 20) / boardBounds.height,
+    (previewRect.width - 20) / slateBounds.width,
+    (previewRect.height - 20) / slateBounds.height,
   );
-  const boardStyle = useMemo(
+  const slateStyle = useMemo(
     () =>
       ({
         position: "absolute",
         left: "50%",
         top: "50%",
-        width: boardBounds.width,
-        height: boardBounds.height,
-        marginLeft: -boardBounds.width / 2,
-        marginTop: -boardBounds.height / 2,
+        width: slateBounds.width,
+        height: slateBounds.height,
+        marginLeft: -slateBounds.width / 2,
+        marginTop: -slateBounds.height / 2,
         transform: `scale(${Math.max(0, scale)})`,
         transformOrigin: "center",
       }) satisfies CSSProperties,
-    [boardBounds.height, boardBounds.width, scale],
+    [slateBounds.height, slateBounds.width, scale],
   );
 
   return (
     <figure
       ref={previewRef}
-      aria-label={`Canvas preview with ${slate.previewNodes.length} visible ${slate.previewNodes.length === 1 ? "note" : "notes"}`}
+      aria-label={`Slate preview with ${slate.previewNodes.length} visible ${slate.previewNodes.length === 1 ? "note" : "notes"}`}
       className="bg-paper from-line/33 border-line relative grid h-36 overflow-hidden rounded-t-[inherit] border-b bg-radial from-[1px] to-transparent to-[1.1px] bg-size-[6px_6px] *:[grid-area:1/1]"
     >
       {slate.previewNodes.length ? (
         <div aria-hidden="true">
-          <div style={boardStyle}>
+          <div style={slateStyle}>
             {slate.previewNodes.map((node) => (
-              <SlatePreviewNote key={node.id} node={node} boardBounds={boardBounds} />
+              <SlatePreviewNote key={node.id} node={node} slateBounds={slateBounds} />
             ))}
           </div>
         </div>
       ) : (
         <div className="text-muted grid place-content-center text-xs">
-          <p>An open canvas, ready for ideas</p>
+          <p>An open slate, ready for ideas</p>
         </div>
       )}
       <span className="bg-paper-raised/90 text-muted mr-3 mb-2 self-end justify-self-end rounded-xs px-2 py-1 text-[10px]">
@@ -90,22 +90,22 @@ function SlatePreview({ slate }: { slate: SlateSummary }) {
 
 function SlatePreviewNote({
   node,
-  boardBounds,
+  slateBounds,
 }: {
   node: SlateSummary["previewNodes"][number];
-  boardBounds: { x: number; y: number; width: number; height: number };
+  slateBounds: { x: number; y: number; width: number; height: number };
 }) {
   const style = useMemo(
     () => ({
-      left: node.position.x - boardBounds.x,
-      top: node.position.y - boardBounds.y,
+      left: node.position.x - slateBounds.x,
+      top: node.position.y - slateBounds.y,
       width: node.dimensions.width,
       height: node.dimensions.height,
-      ...(node.color && { backgroundColor: node.color }),
+      backgroundColor: node.color ?? "#FAF7EF",
     }),
     [
-      boardBounds.x,
-      boardBounds.y,
+      slateBounds.x,
+      slateBounds.y,
       node.dimensions.height,
       node.dimensions.width,
       node.position.x,
@@ -117,10 +117,7 @@ function SlatePreviewNote({
 
   return (
     <div
-      className={cn(
-        "absolute box-border overflow-hidden rounded-sm border p-3.5 text-sm/relaxed shadow-sm",
-        NOTE_PREVIEW_TONES[node.tone],
-      )}
+      className="border-line text-ink absolute box-border overflow-hidden rounded-sm border p-3.5 text-sm/relaxed shadow-sm"
       style={style}
     >
       <div className={cn("note-content--preview", NOTE_CONTENT_CLASS_NAME)}>
@@ -129,13 +126,6 @@ function SlatePreviewNote({
     </div>
   );
 }
-
-const NOTE_PREVIEW_TONES = {
-  paper: "border-line bg-paper-raised text-ink",
-  mineral: "border-mineral/45 bg-[#E5EFEC] text-ink",
-  clay: "border-clay/45 bg-[#F3E4E1] text-ink",
-  citron: "border-ink/20 bg-[#F1F0D5] text-ink",
-} as const;
 
 const EMPTY_PRESENCE: SlatePresence["users"] = [];
 

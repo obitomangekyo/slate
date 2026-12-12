@@ -2,17 +2,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useDebouncedCallback } from "@tanstack/react-pacer";
 import { createFileRoute } from "@tanstack/react-router";
 import { NavArrowDown, Plus, Search } from "iconoir-react";
-import {
-  type ChangeEvent,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, type ControllerProps, useForm } from "react-hook-form";
-import { useIntersection } from "react-use";
 import { z } from "zod";
 import { HomeStarredSection } from "#/components/home-starred-section";
 import { RecentSlateCard, RecentSlateCardSkeleton } from "#/components/recent-slate-card";
@@ -37,9 +28,9 @@ import {
   SelectValue,
 } from "#/components/ui/select";
 import { WorkspaceHeader } from "#/components/workspace-header";
-import { useSlatesPresence } from "#/features/board/useSlatesPresence";
+import { useSlatesPresence } from "#/features/slate/useSlatesPresence";
 import { useKeyboardSequence } from "#/hooks/use-keyboard-sequence";
-import type { SlatePresence } from "#/lib/board-socket";
+import type { SlatePresence } from "#/lib/slate-socket";
 import { useCreateSlateMutation, useSlatePagesQuery } from "#/lib/slates";
 
 const EMPTY_PRESENCE_USERS: SlatePresence["users"] = [];
@@ -80,11 +71,18 @@ function RouteComponent() {
     setAppliedFilters(defaultSlateFilters);
   }, [filterForm]);
   const endRef = useRef<HTMLDivElement>(null);
-  const end = useIntersection(endRef as unknown as RefObject<HTMLElement>, {
-    root: null,
-    rootMargin: "240px",
-    threshold: 0,
-  });
+  const [isEndVisible, setIsEndVisible] = useState(false);
+  useEffect(() => {
+    const target = endRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => setIsEndVisible(entries.some((entry) => entry.isIntersecting)),
+      { root: null, rootMargin: "240px", threshold: 0 },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
   const saveSearch = useDebouncedCallback((value: string) => setSearch(value.trim()), {
     wait: 300,
   });
@@ -114,10 +112,10 @@ function RouteComponent() {
 
   // Load the next page before the person reaches the end of the slate grid.
   useEffect(() => {
-    if (end?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+    if (isEndVisible && hasNextPage && !isFetchingNextPage) {
       fetchNextPage();
     }
-  }, [end?.isIntersecting, fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isEndVisible, isFetchingNextPage]);
 
   // Leave browser shortcuts alone while someone is typing in a field.
   useKeyboardSequence("S", () => {
@@ -371,13 +369,13 @@ const slateScopeOpts = {
   all: "All slates",
   owned: "Owned by me",
   shared: "Shared with me",
-} as const;
+};
 
 const slateStarredOpts = {
   all: "Starred and unstarred",
   true: "Starred only",
   false: "Not starred",
-} as const;
+};
 
 const slateFilterSchema = z.object({
   scope: z.enum(["all", "owned", "shared"]),

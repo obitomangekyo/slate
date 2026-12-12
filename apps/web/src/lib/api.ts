@@ -21,7 +21,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     // Axios keeps the original request config so it can be sent again after refresh.
-    const originalRequest = error.config as RetryableRequest | undefined;
+    const originalRequest: RetryableRequest | undefined = error.config;
 
     // Skip refresh loop for auth endpoints themselves or already-retried requests
     if (

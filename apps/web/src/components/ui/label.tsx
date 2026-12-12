@@ -1,11 +1,11 @@
+import { Field as BaseField } from "@base-ui/react/field";
 import { cn } from "cn";
 import type { ComponentProps } from "react";
 
 // Require htmlFor so each visible label points to its matching input explicitly.
 function Label({ className, htmlFor, ...props }: ComponentProps<"label"> & { htmlFor: string }) {
   return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: htmlFor is required by this component's API.
-    <label
+    <BaseField.Label
       htmlFor={htmlFor}
       data-slot="label"
       className={cn(
