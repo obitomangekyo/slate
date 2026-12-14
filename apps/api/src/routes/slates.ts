@@ -19,7 +19,7 @@ import { sendSlateInvitation } from "#/lib/email";
 import { HttpError, sendGeneralError, sendSuccess } from "#/lib/httpErrors";
 import { requireAuth, requireSlateAccess } from "#/middleware/auth";
 import { validateRequest } from "#/middleware/validateRequest";
-import { SlateEdgeModel } from "#/models/edge";
+import { type SlateEdgeDocument, SlateEdgeModel } from "#/models/edge";
 import { NodeModel } from "#/models/node";
 import { NoteModel } from "#/models/note";
 import { NoteRevisionModel } from "#/models/noteRevision";
@@ -88,7 +88,7 @@ slatesRouter.get("/public/:slateId", async (req, res) => {
         slateId: e.slateId.toString(),
         sourceNodeId: e.sourceNodeId.toString(),
         targetNodeId: e.targetNodeId.toString(),
-        ...(e.label !== undefined && { label: e.label }),
+        ...(e.label && { label: e.label }),
       })),
     },
   });
@@ -265,7 +265,7 @@ slatesRouter.post(
           req,
           {
             action: "slate.access_denied",
-            actorId: req.user?.id ?? null,
+            ...(req.user?.id && { actorId: req.user.id }),
             resourceType: "slate",
             details: { reason: "invitation_invalid_or_expired" },
           },
@@ -280,7 +280,7 @@ slatesRouter.post(
           req,
           {
             action: "slate.access_denied",
-            actorId: req.user?.id ?? null,
+            ...(req.user?.id && { actorId: req.user.id }),
             resourceType: "slate",
             resourceId: invitation.slateId.toString(),
             details: { reason: "invitation_email_mismatch" },
@@ -305,7 +305,7 @@ slatesRouter.post(
       const previousRole =
         slate.ownerId === acceptingUserId
           ? "owner"
-          : (slate.collaborators.find((person) => person.userId === acceptingUserId)?.role ?? null);
+          : slate.collaborators.find((person) => person.userId === acceptingUserId)?.role;
       await runAuditedAction(
         req,
         {
@@ -313,7 +313,7 @@ slatesRouter.post(
           actorId: acceptingUserId,
           resourceType: "slate",
           resourceId: slateId,
-          before: { collaboratorRole: previousRole },
+          before: { ...(previousRole && { collaboratorRole: previousRole }) },
           details: { invitedRole: invitation.role },
         },
         async () => {
@@ -375,7 +375,7 @@ slatesRouter.get(
       // `?starred=true` or `?starred=false` lets the page ask for one shelf at a time.
       // Leaving it out keeps the endpoint useful for callers that really want every slate.
       let cursor: { updatedAt: string; objectId: Types.ObjectId; filter: string } | undefined;
-      if (cursorValue !== undefined) {
+      if (cursorValue) {
         try {
           // The browser sends a bookmark for the last slate it saw, so the next page can continue after it.
           const parsed = JSON.parse(Buffer.from(cursorValue, "base64url").toString("utf8"));
@@ -664,7 +664,7 @@ slatesRouter.get(
             name: collaboratorNames.get(c.userId),
             role: c.role,
           })),
-          starred: Boolean(star),
+          starred: !!star,
           updatedAt: slate.updatedAt.toISOString(),
           ...records,
           edges: edges.map((e) => ({
@@ -672,7 +672,7 @@ slatesRouter.get(
             slateId: e.slateId.toString(),
             sourceNodeId: e.sourceNodeId.toString(),
             targetNodeId: e.targetNodeId.toString(),
-            ...(e.label !== undefined && { label: e.label }),
+            ...(e.label && { label: e.label }),
           })),
         },
       });
@@ -771,7 +771,7 @@ slatesRouter.post(
         return;
       }
 
-      const wasStarred = Boolean(await SlateStarModel.exists({ slateId: params.slateId, userId }));
+      const wasStarred = !!(await SlateStarModel.exists({ slateId: params.slateId, userId }));
       await runAuditedAction(
         req,
         {
@@ -809,7 +809,7 @@ slatesRouter.delete(
         return;
       }
 
-      const wasStarred = Boolean(await SlateStarModel.exists({ slateId: params.slateId, userId }));
+      const wasStarred = !!(await SlateStarModel.exists({ slateId: params.slateId, userId }));
       await runAuditedAction(
         req,
         {
@@ -851,7 +851,7 @@ slatesRouter.patch(
         return;
       }
       // Editors may rename a slate, but only its owner controls whether the link is public.
-      if (body.isPublic !== undefined && current.ownerId !== userId) {
+      if (body.isPublic && current.ownerId !== userId) {
         await runAuditedAction(
           req,
           {
@@ -899,7 +899,7 @@ slatesRouter.patch(
           id: slateUpdate.updatedSlate._id.toString(),
           title: slateUpdate.updatedSlate.title,
           isPublic: slateUpdate.updatedSlate.isPublic ?? true,
-          starred: Boolean(slateUpdate.starredByUser),
+          starred: !!slateUpdate.starredByUser,
           updatedAt: slateUpdate.updatedSlate.updatedAt.toISOString(),
         },
       });
@@ -928,7 +928,7 @@ slatesRouter.delete(
           req,
           {
             action: "slate.access_denied",
-            actorId: userId ?? null,
+            ...(userId && { actorId: userId }),
             resourceType: "slate",
             resourceId: slateId,
             details: { reason: "only_owner_can_delete" },
@@ -1004,7 +1004,6 @@ const Change = z.discriminatedUnion("kind", [
         color: z
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/)
-          .nullable()
           .optional(),
         dimensions: NoteDimensionsInputSchema.optional(),
       }),
@@ -1094,9 +1093,9 @@ slatesRouter.get(
           actorId: revision.actorId,
           actorName: revision.actorName,
           content: revision.content,
-          color: revision.color ?? DEFAULT_NOTE_COLOR,
+          color: revision.color,
           dimensions: revision.dimensions,
-          sourceRevisionId: revision.sourceRevisionId ?? null,
+          ...(revision.sourceRevisionId && { sourceRevisionId: revision.sourceRevisionId }),
           createdAt: revision.createdAt.toISOString(),
         })),
         nextCursor: hasMore ? revisions.at(-1)?._id.toString() : null,
@@ -1303,8 +1302,8 @@ slatesRouter.post(
         );
         return sendSuccess(res, body.kind === "create" ? 201 : 200, "Connection saved.", result);
       }
-      let before: ReturnType<typeof edgeSnapshot> | null = null;
-      let after: ReturnType<typeof edgeSnapshot> | null = null;
+      let before: ReturnType<typeof edgeSnapshot> | undefined;
+      let after: ReturnType<typeof edgeSnapshot> | undefined;
       let action: "edge.created" | "edge.updated" | "edge.deleted";
 
       if (body.kind === "create") {
@@ -1356,13 +1355,13 @@ slatesRouter.post(
         const current = await SlateEdgeModel.findOne({ _id: body.edgeId, slateId });
         if (!current) {
           if (body.kind === "delete" || body.kind === "update") {
-            return sendSuccess(res, 200, "Connection is already removed.", { edge: null });
+            return sendSuccess(res, 200, "Connection is already removed.", {});
           }
           return sendGeneralError(res, 404, "Connection not found");
         }
         before = edgeSnapshot(current);
         if (body.kind === "update") {
-          if ((current.label ?? null) === body.label) {
+          if (current.label === body.label) {
             return sendSuccess(res, 200, "Connection label already saved.", { edge: before });
           }
           if (body.label === null || body.label.length === 0) current.set("label", undefined);
@@ -1408,19 +1407,13 @@ slatesRouter.post(
   ),
 );
 
-function edgeSnapshot(edge: {
-  _id: Types.ObjectId;
-  slateId: Types.ObjectId;
-  sourceNodeId: Types.ObjectId;
-  targetNodeId: Types.ObjectId;
-  label?: string | null;
-}) {
+function edgeSnapshot(edge: { _id: Types.ObjectId } & SlateEdgeDocument) {
   return {
     id: edge._id.toString(),
     slateId: edge.slateId.toString(),
     sourceNodeId: edge.sourceNodeId.toString(),
     targetNodeId: edge.targetNodeId.toString(),
-    ...(edge.label && { label: edge.label }),
+    label: edge.label,
   };
 }
 
@@ -1463,13 +1456,13 @@ slatesRouter.get(
           before: row.before,
           after: row.after,
           nodeVersion: row.nodeVersion,
-          undoneAt: row.undoneAt?.toISOString() ?? null,
-          historyAction: row.historyAction ?? null,
-          targetActivityId: row.targetActivityId ?? null,
-          redoAvailable: row.redoAvailable ?? false,
+          ...(row.undoneAt && { undoneAt: row.undoneAt.toISOString() }),
+          ...(row.historyAction && { historyAction: row.historyAction }),
+          ...(row.targetActivityId && { targetActivityId: row.targetActivityId }),
+          ...(row.redoAvailable && { redoAvailable: row.redoAvailable }),
           createdAt: row.createdAt.toISOString(),
         })),
-        nextCursor: hasMore ? page.at(-1)?._id.toString() : null,
+        ...(hasMore && { nextCursor: page.at(-1)?._id.toString() }),
       });
     },
     [requireSlateAccess("viewer")],

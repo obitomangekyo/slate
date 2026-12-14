@@ -134,8 +134,8 @@ export const SlateCursorPayloadSchema = z.object({
       maxY: z.number(),
     })
     .refine((rect) => rect.maxX > rect.minX && rect.maxY > rect.minY)
-    .nullable(),
-  position: PointSchema.nullable().optional(),
+    .optional(),
+  position: PointSchema.optional(),
 });
 export const SlatePresenceUpdateSchema = z.object({
   slateId: SlateIdSchema,
@@ -164,7 +164,7 @@ export interface SlateChangedMessage {
 export interface SlateMutationResult {
   mutationId: string;
   node?: SlateNoteNode;
-  edge?: SlateEdge | null;
+  edge?: SlateEdge;
   deletedNodeId?: string;
   deletedEdgeId?: string;
 }
@@ -186,8 +186,8 @@ export interface SlateCursorMessage {
   userId: string;
   name: string;
   color: string;
-  viewport: z.infer<typeof SlateCursorPayloadSchema>["viewport"];
-  position?: Point | null;
+  viewport?: NonNullable<z.infer<typeof SlateCursorPayloadSchema>["viewport"]>;
+  position?: Point;
 }
 
 export type NoteCollaborationRequest = Omit<
@@ -195,7 +195,7 @@ export type NoteCollaborationRequest = Omit<
   "update"
 > & { update: Uint8Array<ArrayBufferLike> };
 export type NoteCollaborationJoinResult = AckResult<{
-  state?: Uint8Array | null;
+  state?: Uint8Array;
   collaborationGeneration?: number;
   shouldSeed?: boolean;
   waiting?: boolean;

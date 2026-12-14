@@ -99,7 +99,7 @@ authRouter.get("/google/callback", async (req, res) => {
       }
 
       // Google can return an error instead of an authorization code.
-      if (providerError !== undefined) {
+      if (providerError) {
         return {
           error: providerError === "access_denied" ? "oauth_access_denied" : "oauth_failed",
         };
@@ -263,10 +263,12 @@ authRouter.post("/logout", async (req, res) => {
     { action: "auth.logout", resourceType: "user" },
     () => logoutSession(incomingToken),
     (loggedOutUserId) => ({
-      actorId: loggedOutUserId,
-      resourceId: loggedOutUserId,
+      ...(loggedOutUserId && {
+        actorId: loggedOutUserId,
+        resourceId: loggedOutUserId,
+      }),
       statusCode: 204,
-      after: { sessionRevoked: loggedOutUserId !== null },
+      after: { sessionRevoked: !!loggedOutUserId },
     }),
   );
   clearAuthCookies(res);

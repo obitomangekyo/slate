@@ -23,7 +23,7 @@ const PRESENCE_ACTIVITY_EVENTS = [
 ];
 
 // Join one slate room and refresh its server snapshots only when a collaborator changes something.
-export function useSlateRealtime(slateId: string, actorId: string | null) {
+export function useSlateRealtime(slateId: string, actorId?: string) {
   const queryClient = useQueryClient();
   const [presence, setPresence] = useState<SlatePresence["users"]>([]);
   const isIdle = useIdle(PRESENCE_IDLE_TIMEOUT_MS, false, PRESENCE_ACTIVITY_EVENTS);

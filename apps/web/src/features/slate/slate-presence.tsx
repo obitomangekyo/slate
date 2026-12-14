@@ -20,7 +20,7 @@ export function SlatePresenceAvatars({
   actorId,
 }: {
   users: SlatePresence["users"];
-  actorId: string | null;
+  actorId?: string;
 }) {
   const collaborators = users.filter((user) => user.userId !== actorId);
   if (collaborators.length === 0) return null;

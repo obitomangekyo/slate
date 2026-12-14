@@ -40,6 +40,9 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+    optimizeDeps: {
+      include: ["html-react-parser"],
+    },
     resolve: { tsconfigPaths: true },
     server: {
       proxy: {

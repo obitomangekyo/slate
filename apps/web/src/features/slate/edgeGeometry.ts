@@ -127,11 +127,7 @@ function shortestVisiblePath(start: Point, end: Point, obstacles: Rect[], priorR
     for (let index = 0; index < points.length; index += 1) {
       const cost = costs[index];
       const currentCost = current >= 0 ? costs[current] : undefined;
-      if (
-        cost !== undefined &&
-        !visited[index] &&
-        (currentCost === undefined || cost < currentCost)
-      )
+      if (cost && !visited[index] && (currentCost === undefined || cost < currentCost))
         current = index;
     }
     if (current < 0 || !Number.isFinite(costs[current])) break;
@@ -195,7 +191,7 @@ function routeFor(
 ): RoutedEdge {
   const sourceRect = nodeRect(source);
   const targetRect = nodeRect(target);
-  let best: { points: Point[]; cost: number } | null = null;
+  let best: { points: Point[]; cost: number } | undefined;
 
   // Compare every pair of note sides and keep the one that avoids the most clutter.
   for (const sourceAnchor of anchors(sourceRect)) {
@@ -233,7 +229,7 @@ function smoothRoute(points: Point[]): RoutedEdge {
   const distinctPoints = points.filter((point, index) => {
     if (index === 0) return true;
     const previous = points[index - 1];
-    return previous !== undefined && distance(point, previous) > 0.1;
+    return previous && distance(point, previous) > 0.1;
   });
   const routePoints = distinctPoints.length > 0 ? distinctPoints : [{ x: 0, y: 0 }];
   const first = routePoints[0];

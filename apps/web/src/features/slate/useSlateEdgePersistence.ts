@@ -8,7 +8,11 @@ import {
   sendSlateEdgeChange,
 } from "#/lib/slate-cache";
 
-export function useSlateEdgePersistence(slateId: string, actorId: string | null, canEdit: boolean) {
+export function useSlateEdgePersistence(
+  slateId: string,
+  actorId: string | undefined,
+  canEdit: boolean,
+) {
   // Send edge edits in order so quick create, rename, and delete actions arrive in that same order.
   const chainRef = useRef(Promise.resolve());
   useEffect(() => {
@@ -66,7 +70,10 @@ export function useSlateEdgePersistence(slateId: string, actorId: string | null,
         const old = previousEdges[edgeId];
         if (!old) persist({ slateId, actorId, edgeId, kind: "create", edge }, null);
         else if (old.label !== edge.label) {
-          persist({ slateId, actorId, edgeId, kind: "update", label: edge.label ?? null }, old);
+          persist(
+            { slateId, actorId, edgeId, kind: "update", ...(edge.label && { label: edge.label }) },
+            old,
+          );
         }
       }
       for (const edgeId of Object.keys(previousEdges)) {

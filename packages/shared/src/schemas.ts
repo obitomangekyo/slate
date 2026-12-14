@@ -238,9 +238,9 @@ export const SlateActivitySchema = z.object({
   before: z.unknown().nullable(),
   after: z.unknown().nullable(),
   nodeVersion: z.number().nullable(),
-  undoneAt: z.iso.datetime().nullable(),
-  historyAction: z.enum(["undo", "redo"]).nullable().optional(),
-  targetActivityId: z.string().nullable().optional(),
+  undoneAt: z.iso.datetime().optional(),
+  historyAction: z.enum(["undo", "redo"]).optional(),
+  targetActivityId: z.string().optional(),
   redoAvailable: z.boolean().optional(),
   createdAt: z.iso.datetime(),
 });
@@ -256,7 +256,7 @@ export const SlateUndoResultSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("deleted"), nodeId: z.string(), message: z.string() }),
   z.object({
     kind: z.literal("edge"),
-    edge: SlateEdgeSchema.nullable(),
+    edge: SlateEdgeSchema.optional(),
     edgeId: z.string(),
     message: z.string(),
   }),
@@ -293,7 +293,6 @@ export const SlateMutationSchema = z.discriminatedUnion("entity", [
             color: z
               .string()
               .regex(/^#[0-9a-fA-F]{6}$/)
-              .nullable()
               .optional(),
             position: PointSchema.optional(),
             dimensions: NoteDimensionsInputSchema.optional(),

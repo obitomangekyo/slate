@@ -40,8 +40,8 @@ function PasswordInput({ strengthScore, strengthLabel, ...inputProps }: Props) {
       <InputGroupAddon align="inline-start" aria-hidden={hasStrength ? undefined : true}>
         {hasStrength ? (
           <PasswordStrengthRing
-            {...(strengthScore !== undefined && { score: strengthScore })}
-            {...(strengthLabel !== undefined && { label: strengthLabel })}
+            {...(strengthScore && { score: strengthScore })}
+            {...(strengthLabel && { label: strengthLabel })}
           />
         ) : (
           <Lock strokeWidth={1.75} />

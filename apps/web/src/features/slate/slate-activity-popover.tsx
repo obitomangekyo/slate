@@ -28,13 +28,13 @@ export function SlateActivityPopover({ slateId }: { slateId: string }) {
     initialPageParam,
     queryFn: async ({ pageParam }) => {
       const { data } = await api.get<
-        ApiSuccessResponse<{ activities: SlateActivity[]; nextCursor: string | null }>
+        ApiSuccessResponse<{ activities: SlateActivity[]; nextCursor?: string }>
       >(`/slates/${slateId}/activity`, {
         params: { limit: ACTIVITY_PAGE_SIZE, ...(pageParam && { cursor: pageParam }) },
       });
       return data.data;
     },
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: open,
   });
   const { fetchNextPage, hasNextPage, isFetchingNextPage, refetch } = activityQuery;

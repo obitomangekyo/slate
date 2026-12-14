@@ -17,7 +17,7 @@ export function KeyboardChordHint() {
       setHint(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isTextEntryTarget(event.target)) return;
+      if (event.target && isTextEntryTarget(event.target)) return;
 
       const isModifierChord = (event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey;
       if (!isModifierChord) {
@@ -71,7 +71,7 @@ export function KeyboardChordHint() {
   );
 }
 
-function isTextEntryTarget(target: EventTarget | null): boolean {
+function isTextEntryTarget(target: EventTarget) {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))

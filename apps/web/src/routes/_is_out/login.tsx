@@ -72,7 +72,7 @@ function RouteComponent() {
   // A correct password for an unverified account is a failed login with a verification challenge.
   const loginError = loginMutation.error?.response?.data;
   const verification =
-    loginError?.data.kind === "general" &&
+    loginError?.data?.kind === "general" &&
     loginError.data.code === "EMAIL_VERIFICATION_REQUIRED" &&
     loginError.data.verification
       ? loginError.data.verification
@@ -104,7 +104,7 @@ function RouteComponent() {
       onError: (err) => {
         const data = err.response?.data;
         if (
-          data?.data.kind === "general" &&
+          data?.data?.kind === "general" &&
           data.data.code === "EMAIL_VERIFICATION_REQUIRED" &&
           data.data.verification
         ) {
@@ -191,7 +191,7 @@ function RouteComponent() {
             type="email"
             autoComplete="email"
             aria-invalid={fieldState.invalid}
-            disabled={Boolean(verification)}
+            disabled={!!verification}
             placeholder="you@studio.dev"
           />
         </InputGroup>
@@ -209,7 +209,7 @@ function RouteComponent() {
           id={field.name}
           autoComplete="current-password"
           aria-invalid={fieldState.invalid}
-          disabled={Boolean(verification)}
+          disabled={!!verification}
           placeholder="••••••••"
         />
         {fieldState.error?.message && <FieldError>{fieldState.error.message}</FieldError>}

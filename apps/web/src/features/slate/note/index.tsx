@@ -93,9 +93,9 @@ interface NoteProps {
   viewportRef: RefObject<HTMLDivElement | null>;
   panCameraByScreenDistance: (x: number, y: number) => void;
   canEdit: boolean;
-  actorId: string | null;
+  actorId?: string;
   flushPendingChanges: () => Promise<boolean>;
-  pendingEdgeSourceId: string | null;
+  pendingEdgeSourceId?: string;
 }
 
 export const Note = memo(function Note({ nodeId, ...dragOptions }: NoteProps) {
@@ -118,9 +118,9 @@ const NoteCard = memo(function NoteCard({
   viewportRef: NoteProps["viewportRef"];
   panCameraByScreenDistance: NoteProps["panCameraByScreenDistance"];
   canEdit: boolean;
-  actorId: string | null;
+  actorId?: string;
   flushPendingChanges: () => Promise<boolean>;
-  pendingEdgeSourceId: string | null;
+  pendingEdgeSourceId?: string;
 }) {
   const nodeId = node.id;
   const isSelected = useSlateStore((state) => state.selectedNodeId === nodeId);
@@ -226,19 +226,22 @@ const NoteCard = memo(function NoteCard({
   const lastAutoPanFrameAt = useRef<number | null>(null);
   const autoPanTick = useRef<FrameRequestCallback>(() => {});
 
-  const moveDraggedNote = useCallback(() => {
-    const origin = dragOrigin.current;
-    if (!origin) return;
-    // The camera may have moved since the last pointer event. Convert the
-    // latest screen position back to slate coordinates before moving the card.
-    const pointerPosition = screenToWorld(origin.pointerX, origin.pointerY);
-    const position = {
-      x: Math.round(pointerPosition.x - origin.offsetWorldX),
-      y: Math.round(pointerPosition.y - origin.offsetWorldY),
-    };
-    moveNode(node.id, position);
-    emitPreview({ position });
-  }, [emitPreview, moveNode, node.id, screenToWorld]);
+  const moveDraggedNote = useCallback(
+    (transient = true) => {
+      const origin = dragOrigin.current;
+      if (!origin) return;
+      // The camera may have moved since the last pointer event. Convert the
+      // latest screen position back to slate coordinates before moving the card.
+      const pointerPosition = screenToWorld(origin.pointerX, origin.pointerY);
+      const position = {
+        x: Math.round(pointerPosition.x - origin.offsetWorldX),
+        y: Math.round(pointerPosition.y - origin.offsetWorldY),
+      };
+      moveNode(node.id, position, transient);
+      emitPreview({ position });
+    },
+    [emitPreview, moveNode, node.id, screenToWorld],
+  );
 
   const stopAutoPan = useCallback(() => {
     if (autoPanFrameId.current !== null) {
@@ -343,7 +346,7 @@ const NoteCard = memo(function NoteCard({
       if (!dragOrigin.current) return;
       event.stopPropagation();
       // Apply the last pointer position before releasing the card.
-      moveDraggedNote();
+      moveDraggedNote(false);
       const finalNode = useSlateStore.getState().nodes[node.id];
       if (finalNode) emitPreview({ position: finalNode.position }, true);
       dragOrigin.current = null;
@@ -423,7 +426,7 @@ const NoteCard = memo(function NoteCard({
           Math.round(origin.height + current.y - start.y),
         ),
       };
-      resizeNode(node.id, dimensions);
+      resizeNode(node.id, dimensions, true);
       emitPreview({ dimensions });
     },
     [emitPreview, node.id, resizeNode, screenToWorld],
@@ -435,13 +438,16 @@ const NoteCard = memo(function NoteCard({
       event.stopPropagation();
       resizeOrigin.current = null;
       const finalNode = useSlateStore.getState().nodes[node.id];
-      if (finalNode) emitPreview({ dimensions: finalNode.dimensions }, true);
+      if (finalNode) {
+        resizeNode(node.id, finalNode.dimensions);
+        emitPreview({ dimensions: finalNode.dimensions }, true);
+      }
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
       flushPendingChanges();
     },
-    [emitPreview, flushPendingChanges, node.id],
+    [emitPreview, flushPendingChanges, node.id, resizeNode],
   );
   const resizeBy = useCallback(
     (delta: { width?: number; height?: number }) => {
@@ -495,7 +501,7 @@ const NoteCard = memo(function NoteCard({
         variant="outline"
         data-selected={isSelected}
         className={cn(
-          "note-controls z-30 translate-x-1/2 translate-y-1/2 cursor-nwse-resize touch-none self-end justify-self-end",
+          "note-controls z-30 translate-x-1/2 translate-y-1/2 cursor-nwse-resize touch-none self-end justify-self-end active:translate-y-1/2!",
           isEditing && "note-resize-handle",
         )}
       >
@@ -526,10 +532,10 @@ const NoteCard = memo(function NoteCard({
     [node.id, updateNodeContent],
   );
   const handleEditorBlur = useCallback(() => {
-    if (useSlateStore.getState().editingNodeId === node.id) setEditingNode(null);
+    if (useSlateStore.getState().editingNodeId === node.id) setEditingNode();
   }, [node.id, setEditingNode]);
   const handleEditorEscape = useCallback(() => setActiveTool("select"), [setActiveTool]);
-  const hasVoted = Boolean(actorId && node.votes.includes(actorId));
+  const hasVoted = !!(actorId && node.votes.includes(actorId));
   const handleVote = useCallback(async () => {
     if (!actorId || votePending) return;
     const previousVotes = useSlateStore.getState().nodes[node.id]?.votes ?? node.votes;
@@ -805,7 +811,7 @@ function NoteToolbar({
   const handleHistoryRestore = useCallback(
     (content: string) => {
       useSlateStore.getState().updateNodeContent(nodeId, content);
-      useSlateStore.getState().setEditingNode(null);
+      useSlateStore.getState().setEditingNode();
     },
     [nodeId],
   );
