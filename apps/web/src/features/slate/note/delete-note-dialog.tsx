@@ -28,7 +28,7 @@ export function DeleteNoteDialog() {
   }, [deleteNode, pendingNodeId]);
 
   return (
-    <AlertDialog open={pendingNodeId !== null} onOpenChange={handleOpenChange}>
+    <AlertDialog open={!!pendingNodeId} onOpenChange={handleOpenChange}>
       <AlertDialogContent className="border-line bg-paper-raised text-ink rounded-sm border shadow-xl">
         <AlertDialogHeader>
           <AlertDialogTitle>Delete this note?</AlertDialogTitle>

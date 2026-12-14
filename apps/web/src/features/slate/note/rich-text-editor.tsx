@@ -41,6 +41,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { NOTE_CONTENT_CLASS_NAME } from "#/features/slate/note-content";
 import { useSlateStore } from "#/features/slate/useSlateStore";
+import { saveNoteRecovery, takeNoteRecovery } from "#/lib/slate-cache";
 import { SOCKET_EVENTS, slateSocket } from "#/lib/slate-socket";
 
 type TooltipRender = Exclude<
@@ -96,14 +97,9 @@ export function RichTextEditor({
     [onChange],
   );
   const preserveLocalRecovery = useCallback(() => {
-    try {
-      window.localStorage.setItem(
-        `slate-note-recovery:${slateId}:${nodeId}`,
-        JSON.stringify({ content: latestContentRef.current, savedAt: new Date().toISOString() }),
-      );
-    } catch {
+    saveNoteRecovery(slateId, nodeId, latestContentRef.current).catch(() => {
       // Keep the restored server revision usable if browser storage is unavailable.
-    }
+    });
   }, [nodeId, slateId]);
 
   useEffect(() => {
@@ -111,24 +107,20 @@ export function RichTextEditor({
   }, [content]);
 
   useEffect(() => {
-    const key = `slate-note-recovery:${slateId}:${nodeId}`;
-    const serialized = window.localStorage.getItem(key);
-    if (!serialized) return;
-    try {
-      const recovery = JSON.parse(serialized);
-      if (typeof recovery.content !== "string") {
-        window.localStorage.removeItem(key);
-        return;
-      }
+    let disposed = false;
+    takeNoteRecovery(slateId, nodeId).then((recovery) => {
+      if (disposed || !recovery) return;
       if (
         window.confirm("This note has unsynced text from before a history restore. Recover it?")
       ) {
         handleLocalContentChange(recovery.content);
-        window.localStorage.removeItem(key);
+      } else {
+        saveNoteRecovery(slateId, nodeId, recovery.content);
       }
-    } catch {
-      window.localStorage.removeItem(key);
-    }
+    });
+    return () => {
+      disposed = true;
+    };
   }, [handleLocalContentChange, nodeId, slateId]);
 
   useEffect(() => {
@@ -552,7 +544,7 @@ function ConnectedRichTextEditor({
     [editor],
   );
   const handleInsertDivider = useCallback(
-    () => editor?.chain().focus().setHorizontalRule().run(),
+    () => editor?.chain().focus().insertContent({ type: "horizontalRule" }).run(),
     [editor],
   );
   const handleClearFormatting = useCallback(

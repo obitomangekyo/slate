@@ -144,8 +144,8 @@ jobs:
           FLY_WEB_APP: ${{ vars.FLY_WEB_APP }}
           FLY_API_APP: ${{ vars.FLY_API_APP }}
           VITE_API_URL: ${{ vars.VITE_API_URL }}
-          WEB_APP_URL: ${{ vars.WEB_APP_URL }}
-          GOOGLE_REDIRECT_URI: ${{ vars.GOOGLE_REDIRECT_URI }}
+          WEB_APP_URL: ${{ secrets.WEB_APP_URL }}
+          GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
           FLY_API_TOKEN_WEB: ${{ secrets.FLY_API_TOKEN_WEB }}
           FLY_API_TOKEN_API: ${{ secrets.FLY_API_TOKEN_API }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
@@ -155,20 +155,55 @@ jobs:
           EMAIL_VERIFICATION_SECRET: ${{ secrets.EMAIL_VERIFICATION_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          MAIL_USER: ${{ secrets.MAIL_USER }}
-          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TRANSPORT: ${{ secrets.MAIL_TRANSPORT }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
         run: |
           for name in FLY_WEB_APP FLY_API_APP VITE_API_URL WEB_APP_URL GOOGLE_REDIRECT_URI \
             FLY_API_TOKEN_WEB FLY_API_TOKEN_API MONGODB_URI REDIS_URL JWT_ACCESS_SECRET JWT_REFRESH_SECRET \
-            EMAIL_VERIFICATION_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MAIL_USER MAIL_PASSWORD; do
+            EMAIL_VERIFICATION_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
             if [ -z "${!name}" ]; then
               echo "::error::Set $name in the production GitHub Environment."
               exit 1
             fi
           done
+          case "$MAIL_TRANSPORT" in
+            gmail)
+              for name in GMAIL_USER GMAIL_APP_PASSWORD; do
+                if [ -z "${!name}" ]; then
+                  echo "::error::Set $name as a production GitHub Environment secret when MAIL_TRANSPORT is gmail."
+                  exit 1
+                fi
+              done
+              ;;
+            smtp)
+              for name in SMTP_HOST SMTP_FROM; do
+                if [ -z "${!name}" ]; then
+                  echo "::error::Set $name as a production GitHub Environment secret when MAIL_TRANSPORT is smtp."
+                  exit 1
+                fi
+              done
+              for name in SMTP_USER SMTP_PASSWORD; do
+                if [ -z "${!name}" ]; then
+                  echo "::error::Set $name as a production GitHub Environment secret when MAIL_TRANSPORT is smtp."
+                  exit 1
+                fi
+              done
+              ;;
+            *)
+              echo "::error::MAIL_TRANSPORT must be gmail or smtp."
+              exit 1
+              ;;
+          esac
 
       - name: Setup flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
+        uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Import production API secrets and deploy API
         env:
@@ -181,12 +216,21 @@ jobs:
           EMAIL_VERIFICATION_SECRET: ${{ secrets.EMAIL_VERIFICATION_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          MAIL_USER: ${{ secrets.MAIL_USER }}
-          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
-          WEB_APP_URL: ${{ vars.WEB_APP_URL }}
-          GOOGLE_REDIRECT_URI: ${{ vars.GOOGLE_REDIRECT_URI }}
-          CORS_ORIGINS: ${{ vars.WEB_APP_URL }}
+          MAIL_TRANSPORT: ${{ secrets.MAIL_TRANSPORT }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          WEB_APP_URL: ${{ secrets.WEB_APP_URL }}
+          GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
+          CORS_ORIGINS: ${{ secrets.WEB_APP_URL }}
         run: |
+          MAIL_TRANSPORT=${MAIL_TRANSPORT:-gmail}
+          {
           printf '%s\n' \
             "MONGODB_URI=$MONGODB_URI" \
             "REDIS_URL=$REDIS_URL" \
@@ -195,12 +239,21 @@ jobs:
             "EMAIL_VERIFICATION_SECRET=$EMAIL_VERIFICATION_SECRET" \
             "GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" \
             "GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET" \
-            "MAIL_USER=$MAIL_USER" \
-            "MAIL_PASSWORD=$MAIL_PASSWORD" \
+            "MAIL_TRANSPORT=$MAIL_TRANSPORT" \
             "WEB_APP_URL=$WEB_APP_URL" \
             "GOOGLE_REDIRECT_URI=$GOOGLE_REDIRECT_URI" \
-            "CORS_ORIGINS=$CORS_ORIGINS" \
-            | flyctl secrets import --app "$FLY_APP_NAME" --stage
+            "CORS_ORIGINS=$CORS_ORIGINS"
+          case "$MAIL_TRANSPORT" in
+            gmail)
+              printf 'GMAIL_USER=%s\nGMAIL_APP_PASSWORD=%s\n' "$GMAIL_USER" "$GMAIL_APP_PASSWORD"
+              ;;
+            smtp)
+              printf 'SMTP_HOST=%s\nSMTP_PORT=%s\nSMTP_SECURE=%s\nSMTP_FROM=%s\n' \
+                "$SMTP_HOST" "${SMTP_PORT:-587}" "${SMTP_SECURE:-false}" "$SMTP_FROM"
+              printf 'SMTP_USER=%s\nSMTP_PASSWORD=%s\n' "$SMTP_USER" "$SMTP_PASSWORD"
+              ;;
+          esac
+          } | flyctl secrets import --app "$FLY_APP_NAME" --stage
           flyctl deploy . --config apps/api/fly.toml --app "$FLY_APP_NAME" --ha=true
 
       - name: Deploy web app

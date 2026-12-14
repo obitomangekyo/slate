@@ -57,10 +57,8 @@ export function SlateCursorsLayer({
         slateSocket.emit(SOCKET_EVENTS.SLATE_CURSOR, {
           slateId,
           viewport: latestViewport.current,
-          position:
-            pointerTypeRef.current === "mouse" || pointerTypeRef.current === "pen"
-              ? pointerRef.current
-              : null,
+          ...((pointerTypeRef.current === "mouse" || pointerTypeRef.current === "pen") &&
+            pointerRef.current && { position: pointerRef.current }),
         });
       };
       const delay = Math.max(0, CURSOR_SEND_INTERVAL_MS - (now - lastSentAt.current));
@@ -139,8 +137,7 @@ export function SlateCursorsLayer({
       slateSocket.off("connect", reconnect);
       window.removeEventListener("slate:slate-joined", handleSlateJoined);
       if (pendingTimer.current) clearTimeout(pendingTimer.current);
-      if (slateSocket.connected)
-        slateSocket.emit(SOCKET_EVENTS.SLATE_CURSOR, { slateId, viewport: null, position: null });
+      if (slateSocket.connected) slateSocket.emit(SOCKET_EVENTS.SLATE_CURSOR, { slateId });
     };
   }, [publish, screenToWorld, slateId, viewportRef]);
 

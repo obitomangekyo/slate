@@ -48,6 +48,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content: "Slate",
       },
       {
+        name: "mobile-web-app-capable",
+        content: "yes",
+      },
+      {
+        name: "apple-mobile-web-app-capable",
+        content: "yes",
+      },
+      {
+        name: "apple-mobile-web-app-title",
+        content: "Slate",
+      },
+      {
         name: "theme-color",
         content: SEO.themeColor,
       },

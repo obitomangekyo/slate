@@ -22,6 +22,7 @@ interface SlateState {
   pendingEdgeSourceId: string | null;
   activeTool: SlateTool;
   pendingDeleteNodeId: string | null;
+  transientNodeIds: Set<string>;
   unsavedNodeIds: Set<string>;
   remoteDeletedNodeIds: Set<string>;
   persistedNodeIds: Set<string>;
@@ -33,6 +34,7 @@ interface SlateState {
   isEdgeSaving: boolean;
   pendingSyncOperations: number;
   hasQueuedChanges: boolean;
+  hasLocalCacheError: boolean;
 
   // Snapshot buffer for optimistic rollbacks when WebSockets/API fail
   pendingSnapshots: Record<string, SlateNoteNode | null>;
@@ -55,19 +57,19 @@ interface SlateState {
   ) => void;
   acknowledgeRemotePreview: (nodeId: string) => void;
   setActiveTool: (tool: SlateTool) => void;
-  selectNode: (nodeId: string | null) => void;
-  selectEdge: (edgeId: string | null) => void;
+  selectNode: (nodeId?: string) => void;
+  selectEdge: (edgeId?: string) => void;
   startConnecting: (nodeId: string) => void;
   cancelConnecting: () => void;
   createEdge: (sourceNodeId: string, targetNodeId: string) => SlateEdge | null;
   updateEdgeLabel: (edgeId: string, label: string | undefined) => void;
   deleteEdge: (edgeId: string) => void;
-  setEditingNode: (nodeId: string | null) => void;
+  setEditingNode: (nodeId?: string) => void;
   requestDeleteNode: (nodeId: string) => void;
   clearPendingDelete: () => void;
 
   createNote: (position: Point) => SlateNoteNode;
-  moveNode: (nodeId: string, position: Point) => void;
+  moveNode: (nodeId: string, position: Point, transient?: boolean) => void;
   updateNodeContent: (nodeId: string, content: string) => void;
   setNodeVotes: (nodeId: string, votes: string[]) => void;
   setNodeCollaborating: (nodeId: string, collaborating: boolean) => void;
@@ -77,8 +79,9 @@ interface SlateState {
   beginSyncOperation: () => void;
   finishSyncOperation: () => void;
   setHasQueuedChanges: (hasQueuedChanges: boolean) => void;
+  setLocalCacheError: (hasLocalCacheError: boolean) => void;
   updateNodeColor: (nodeId: string, color: string) => void;
-  resizeNode: (nodeId: string, dimensions: Dimensions) => void;
+  resizeNode: (nodeId: string, dimensions: Dimensions, transient?: boolean) => void;
   setNodeServerVersion: (nodeId: string, version: number, updatedAt: string) => void;
   markNodeSaved: (nodeId: string) => void;
   markNodeDeletedOnServer: (nodeId: string) => void;
@@ -97,6 +100,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
   pendingEdgeSourceId: null,
   activeTool: "select",
   pendingDeleteNodeId: null,
+  transientNodeIds: new Set(),
   unsavedNodeIds: new Set(),
   remoteDeletedNodeIds: new Set(),
   persistedNodeIds: new Set(),
@@ -108,6 +112,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
   isEdgeSaving: false,
   pendingSyncOperations: 0,
   hasQueuedChanges: false,
+  hasLocalCacheError: false,
   pendingSnapshots: {},
   pendingEdgeSnapshots: {},
 
@@ -131,6 +136,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
       editingNodeId: null,
       pendingEdgeSourceId: null,
       pendingDeleteNodeId: null,
+      transientNodeIds: new Set(),
       unsavedNodeIds: new Set(),
       remoteDeletedNodeIds: new Set(),
       persistedNodeIds: new Set(nodesList.map((node) => node.id)),
@@ -142,6 +148,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
       isEdgeSaving: false,
       pendingSyncOperations: 0,
       hasQueuedChanges: false,
+      hasLocalCacheError: false,
       pendingSnapshots: {},
       pendingEdgeSnapshots: {},
     });
@@ -221,6 +228,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
       const remoteIds = new Set(incomingNodes.map((node) => node.id));
       const remoteDeletedNodeIds = new Set(state.remoteDeletedNodeIds);
       const persistedNodeIds = new Set(state.persistedNodeIds);
+      const transientNodeIds = new Set(state.transientNodeIds);
       const pendingSnapshots = { ...state.pendingSnapshots };
       for (const id of Object.keys(nodes)) {
         if (
@@ -232,6 +240,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
         ) {
           delete nodes[id];
           persistedNodeIds.delete(id);
+          transientNodeIds.delete(id);
           remoteDeletedNodeIds.add(id);
           changed = true;
         }
@@ -242,6 +251,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
         // Leave active text alone; the next server snapshot can merge after editing ends.
         if (state.editingNodeId === remoteNode.id) continue;
         if (!current || remoteNode.version > current.version) {
+          transientNodeIds.delete(remoteNode.id);
           nodes[remoteNode.id] = {
             ...remoteNode,
             content: sanitizeNoteContent(remoteNode.content),
@@ -269,6 +279,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
             nodes,
             remoteDeletedNodeIds,
             persistedNodeIds,
+            transientNodeIds,
             pendingSnapshots,
             pendingEdgeSourceId:
               state.pendingEdgeSourceId && nodes[state.pendingEdgeSourceId]
@@ -296,6 +307,9 @@ export const useSlateStore = create<SlateState>((set, get) => ({
       return {
         nodes,
         edges,
+        transientNodeIds: new Set(
+          [...state.transientNodeIds].filter((transientId) => transientId !== nodeId),
+        ),
         selectedEdgeId:
           state.selectedEdgeId && edges[state.selectedEdgeId] ? state.selectedEdgeId : null,
         selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
@@ -324,14 +338,14 @@ export const useSlateStore = create<SlateState>((set, get) => ({
 
   selectNode: (nodeId) =>
     set((state) => ({
-      selectedNodeId: nodeId,
+      selectedNodeId: nodeId ?? null,
       selectedEdgeId: null,
       // Exit text editing if clicking a different note or empty slate
       editingNodeId: state.editingNodeId === nodeId ? state.editingNodeId : null,
     })),
 
   selectEdge: (edgeId) =>
-    set({ selectedEdgeId: edgeId, selectedNodeId: null, editingNodeId: null }),
+    set({ selectedEdgeId: edgeId ?? null, selectedNodeId: null, editingNodeId: null }),
   // Remember the starting note until the user picks another note or presses Escape.
   startConnecting: (nodeId) =>
     set((state) => {
@@ -391,9 +405,9 @@ export const useSlateStore = create<SlateState>((set, get) => ({
 
   setEditingNode: (nodeId) =>
     set({
-      selectedNodeId: nodeId,
+      selectedNodeId: nodeId ?? null,
       selectedEdgeId: null,
-      editingNodeId: nodeId,
+      editingNodeId: nodeId ?? null,
     }),
 
   requestDeleteNode: (nodeId) =>
@@ -432,18 +446,25 @@ export const useSlateStore = create<SlateState>((set, get) => ({
     return newNode;
   },
 
-  moveNode: (nodeId, position) =>
+  moveNode: (nodeId, position, transient = false) =>
     set((state) => {
       const existing = state.nodes[nodeId];
       if (!existing) return state;
 
+      const unchanged = existing.position.x === position.x && existing.position.y === position.y;
+      const wasTransient = state.transientNodeIds.has(nodeId);
+      if (unchanged && transient === wasTransient) return state;
+      const transientNodeIds = new Set(state.transientNodeIds);
+      if (transient) transientNodeIds.add(nodeId);
+      else transientNodeIds.delete(nodeId);
       return {
+        transientNodeIds,
         nodes: {
           ...state.nodes,
           [nodeId]: {
             ...existing,
             position,
-            updatedAt: new Date().toISOString(),
+            ...(!unchanged && { updatedAt: new Date().toISOString() }),
           },
         },
       };
@@ -493,6 +514,7 @@ export const useSlateStore = create<SlateState>((set, get) => ({
   finishSyncOperation: () =>
     set((state) => ({ pendingSyncOperations: Math.max(0, state.pendingSyncOperations - 1) })),
   setHasQueuedChanges: (hasQueuedChanges) => set({ hasQueuedChanges }),
+  setLocalCacheError: (hasLocalCacheError) => set({ hasLocalCacheError }),
 
   updateNodeColor: (nodeId, color) =>
     set((state) => {
@@ -506,17 +528,26 @@ export const useSlateStore = create<SlateState>((set, get) => ({
       };
     }),
 
-  resizeNode: (nodeId, dimensions) =>
+  resizeNode: (nodeId, dimensions, transient = false) =>
     set((state) => {
       const existing = state.nodes[nodeId];
       if (!existing) return state;
+      const unchanged =
+        existing.dimensions.width === dimensions.width &&
+        existing.dimensions.height === dimensions.height;
+      const wasTransient = state.transientNodeIds.has(nodeId);
+      if (unchanged && transient === wasTransient) return state;
+      const transientNodeIds = new Set(state.transientNodeIds);
+      if (transient) transientNodeIds.add(nodeId);
+      else transientNodeIds.delete(nodeId);
       return {
+        transientNodeIds,
         nodes: {
           ...state.nodes,
           [nodeId]: {
             ...existing,
             dimensions,
-            updatedAt: new Date().toISOString(),
+            ...(!unchanged && { updatedAt: new Date().toISOString() }),
           },
         },
       };
@@ -592,6 +623,9 @@ export const useSlateStore = create<SlateState>((set, get) => ({
       return {
         nodes: remainingNodes,
         edges: remainingEdges,
+        transientNodeIds: new Set(
+          [...state.transientNodeIds].filter((transientId) => transientId !== nodeId),
+        ),
         selectedEdgeId:
           state.selectedEdgeId && !remainingEdges[state.selectedEdgeId]
             ? null

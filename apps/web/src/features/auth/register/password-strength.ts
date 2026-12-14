@@ -75,7 +75,7 @@ export function usePasswordStrength(password: string) {
   // Do not show a score for an older password while a new score is being calculated.
   const [assessment, setAssessment] = useState<PasswordAssessment | null>(null);
   const currentAssessment = assessment?.password === password ? assessment : null;
-  const isChecking = Boolean(password) && !currentAssessment;
+  const isChecking = !!password && !currentAssessment;
 
   useEffect(() => {
     if (!password) return;
@@ -113,7 +113,7 @@ export function usePasswordStrength(password: string) {
   return {
     assessment: currentAssessment,
     isChecking,
-    meetsMinimum: currentAssessment !== null && currentAssessment.score >= MIN_PASSWORD_SCORE,
+    meetsMinimum: !!currentAssessment && currentAssessment.score >= MIN_PASSWORD_SCORE,
     ...(currentAssessment && { label: strengthLabels[currentAssessment.score] ?? "Unknown" }),
   };
 }

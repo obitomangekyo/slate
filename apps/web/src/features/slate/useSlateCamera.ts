@@ -72,7 +72,7 @@ export function useSlateCamera({
       const screenX = cameraOffsetX.current * zoomLevel.current;
       const screenY = cameraOffsetY.current * zoomLevel.current;
       const previous = lastCullSnapshot.current;
-      const zoomChanged = previous !== null && previous.zoom !== zoomLevel.current;
+      const zoomChanged = !!previous && previous.zoom !== zoomLevel.current;
       const movedEnough =
         previous === null ||
         Math.abs(screenX - previous.screenX) >= CULLING_RECALC_THRESHOLD_PX ||

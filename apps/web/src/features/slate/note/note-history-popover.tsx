@@ -1,7 +1,7 @@
 import type { ApiSuccessResponse } from "@slate/shared";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { Clock } from "iconoir-react";
+import { Clock, Xmark } from "iconoir-react";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
@@ -76,9 +76,9 @@ export function NoteHistoryPopover({
   });
   const { fetchNextPage, hasNextPage, isFetchingNextPage, refetch } = query;
   const revisions = query.data?.pages.flatMap((page) => page.revisions) ?? [];
-  const handleRetry = useCallback(() => void refetch(), [refetch]);
+  const handleRetry = useCallback(() => refetch(), [refetch]);
   const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+    if (hasNextPage && !isFetchingNextPage) fetchNextPage();
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
   const setHistoryViewport = useCallback(
     (viewport: HTMLDivElement | null) => {
@@ -134,8 +134,8 @@ export function NoteHistoryPopover({
     },
     [nodeId, onRestore, queryClient, slateId],
   );
-  const handleUndo = useCallback(() => void step("undo"), [step]);
-  const handleRedo = useCallback(() => void step("redo"), [step]);
+  const handleUndo = useCallback(() => step("undo"), [step]);
+  const handleRedo = useCallback(() => step("redo"), [step]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -224,14 +224,14 @@ function RevisionRow({
   canEdit: boolean;
   restore: (revision: Revision) => Promise<void>;
 }) {
-  const handleRestore = useCallback(() => void restore(revision), [restore, revision]);
+  const handleRestore = useCallback(() => restore(revision), [restore, revision]);
   return (
     <li className="flex items-center justify-between gap-3 p-3">
       <div className="min-w-0">
         <p className="truncate text-sm">{revision.actorName}</p>
         {/* Show the saved look so similarly timed checkpoints are easier to tell apart. */}
         <p className="text-muted text-xs">
-          {revision.dimensions.width} × {revision.dimensions.height}
+          {revision.dimensions.width} <Xmark aria-hidden="true" /> {revision.dimensions.height}
         </p>
         <time className="text-muted text-xs" dateTime={revision.createdAt}>
           {formatDistanceToNow(new Date(revision.createdAt), { addSuffix: true })}

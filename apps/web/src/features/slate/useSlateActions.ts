@@ -65,7 +65,7 @@ export function useSlateActions({ slateViewportRef, screenToWorld, canEdit }: Sl
         state.createNote(screenToWorld(event.clientX, event.clientY));
         lastToolNoteCreatedAt = Date.now();
       } else {
-        state.selectNode(null);
+        state.selectNode();
         lastToolNoteCreatedAt = 0;
       }
     };

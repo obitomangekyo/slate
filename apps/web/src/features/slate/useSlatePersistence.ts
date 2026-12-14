@@ -3,107 +3,141 @@ import { useDebouncedCallback } from "@tanstack/react-pacer";
 import { useCallback, useEffect, useRef } from "react";
 import { toastManager } from "#/components/ui/toast";
 import { useSlateStore } from "#/features/slate/useSlateStore";
-import { cacheSlateItems, queueSlateChange, sendSlateChange } from "#/lib/slate-cache";
+import {
+  cacheSlateItems,
+  flushCachedSlateItems,
+  queueSlateChange,
+  sendSlateChange,
+} from "#/lib/slate-cache";
 
 // Keep the latest known server versions between renders so offline writes can be replayed safely.
-export function useSlatePersistence(slateId: string, actorId: string | null, canEdit: boolean) {
+export function useSlatePersistence(
+  slateId: string,
+  actorId: string | undefined,
+  canEdit: boolean,
+) {
   const baselineRef = useRef(new Map<string, SlateNoteNode>());
   const dirtyNodesRef = useRef(new Map<string, SlateNoteNode | null>());
   const saveChainRef = useRef(Promise.resolve());
   const activeFlushRef = useRef<Promise<boolean> | null>(null);
+  const cacheErrorNotifiedRef = useRef(false);
+  const cacheWritePromiseRef = useRef<Promise<void> | null>(null);
+  const reportCacheFailure = useCallback(() => {
+    const store = useSlateStore.getState();
+    if (store.slateId !== slateId) return;
+    store.setLocalCacheError(true);
+    if (cacheErrorNotifiedRef.current) return;
+    cacheErrorNotifiedRef.current = true;
+    toastManager.add({
+      type: "error",
+      title: "This device could not save your slate",
+      description:
+        "Server sync may still work, but the latest changes might not survive a refresh until local storage recovers.",
+    });
+  }, [slateId]);
+  const markCacheSaved = useCallback(() => {
+    const store = useSlateStore.getState();
+    if (store.slateId !== slateId) return;
+    cacheErrorNotifiedRef.current = false;
+    store.setLocalCacheError(false);
+  }, [slateId]);
 
   const performFlushDirtyNodes = useCallback(async () => {
     let savedAll = true;
-    const dirtyNodes = [...dirtyNodesRef.current];
-    if (dirtyNodes.length > 0) useSlateStore.getState().setNodeSaving(true);
-    const pendingSaves: Promise<void>[] = [];
-    dirtyNodesRef.current.clear();
+    while (dirtyNodesRef.current.size > 0) {
+      const dirtyNodes = [...dirtyNodesRef.current];
+      useSlateStore.getState().setNodeSaving(true);
+      const pendingSaves: Promise<void>[] = [];
+      dirtyNodesRef.current.clear();
 
-    for (const [nodeId, node] of dirtyNodes) {
-      const previous = baselineRef.current.get(nodeId);
-      if (!node && !previous) {
-        // A note created and removed before it reached the server can be dropped from the queue.
-        if (actorId) {
-          const nextDelete = saveChainRef.current.then(async () => {
-            const saved = baselineRef.current.get(nodeId);
-            if (!saved) {
-              await queueSlateChange({ slateId, actorId, nodeId, kind: "delete" });
-              return;
-            }
-            await sendSlateChange({
-              slateId,
-              actorId,
-              nodeId,
-              kind: "delete",
-              version: saved.version,
-            });
-            baselineRef.current.delete(nodeId);
-            useSlateStore.getState().markNodeDeletedOnServer(nodeId);
-          });
-          saveChainRef.current = nextDelete.catch(() => undefined);
-          pendingSaves.push(
-            nextDelete.catch((error: unknown) => {
-              savedAll = false;
-              if (isRejectedMutation(error)) {
-                useSlateStore.getState().rollbackNode(nodeId);
-                showConflictError();
+      for (const [nodeId, node] of dirtyNodes) {
+        const previous = baselineRef.current.get(nodeId);
+        if (!node && !previous) {
+          // A note created and removed before it reached the server can be dropped from the queue.
+          if (actorId) {
+            const nextDelete = saveChainRef.current.then(async () => {
+              const saved = baselineRef.current.get(nodeId);
+              if (!saved) {
+                await queueSlateChange({ slateId, actorId, nodeId, kind: "delete" });
                 return;
               }
-              showQueuedDeleteError();
-            }),
-          );
-        }
-        continue;
-      }
-      if (!actorId) continue;
-
-      const change: Parameters<typeof sendSlateChange>[0] = node
-        ? previous
-          ? {
-              slateId,
-              actorId,
-              nodeId,
-              kind: "update",
-              node,
-              before: previous,
-              version: previous.version,
-            }
-          : { slateId, actorId, nodeId, kind: "create", node }
-        : { slateId, actorId, nodeId, kind: "delete", version: previous?.version ?? 0 };
-
-      // Keep mutations for one slate in order; every replay uses the newest confirmed version.
-      const nextSave = saveChainRef.current.then(async () => {
-        const savedNode = await sendSlateChange(change);
-        if (savedNode) {
-          baselineRef.current.set(nodeId, savedNode);
-          useSlateStore
-            .getState()
-            .setNodeServerVersion(nodeId, savedNode.version, savedNode.updatedAt);
-          useSlateStore.getState().markNodeSaved(nodeId);
-        } else if (change.kind === "delete") {
-          baselineRef.current.delete(nodeId);
-          useSlateStore.getState().markNodeDeletedOnServer(nodeId);
-        }
-      });
-      saveChainRef.current = nextSave.catch(() => undefined);
-      pendingSaves.push(
-        nextSave.catch((error: unknown) => {
-          savedAll = false;
-          if (isRejectedMutation(error)) {
-            useSlateStore.getState().rollbackNode(nodeId);
-            showConflictError();
-            return;
+              await sendSlateChange({
+                slateId,
+                actorId,
+                nodeId,
+                kind: "delete",
+                version: saved.version,
+              });
+              baselineRef.current.delete(nodeId);
+              useSlateStore.getState().markNodeDeletedOnServer(nodeId);
+            });
+            saveChainRef.current = nextDelete.catch(() => undefined);
+            pendingSaves.push(
+              nextDelete.catch((error: unknown) => {
+                savedAll = false;
+                if (isRejectedMutation(error)) {
+                  useSlateStore.getState().rollbackNode(nodeId);
+                  showConflictError();
+                  return;
+                }
+                showQueuedDeleteError();
+              }),
+            );
           }
-          showQueuedSaveError();
-        }),
-      );
+          continue;
+        }
+        if (!actorId) continue;
+
+        const change: Parameters<typeof sendSlateChange>[0] = node
+          ? previous
+            ? {
+                slateId,
+                actorId,
+                nodeId,
+                kind: "update",
+                node,
+                before: previous,
+                version: previous.version,
+              }
+            : { slateId, actorId, nodeId, kind: "create", node }
+          : { slateId, actorId, nodeId, kind: "delete", version: previous?.version ?? 0 };
+
+        // Keep mutations for one slate in order; every replay uses the newest confirmed version.
+        const nextSave = saveChainRef.current.then(async () => {
+          const savedNode = await sendSlateChange(change);
+          if (savedNode) {
+            baselineRef.current.set(nodeId, savedNode);
+            useSlateStore
+              .getState()
+              .setNodeServerVersion(nodeId, savedNode.version, savedNode.updatedAt);
+            useSlateStore.getState().markNodeSaved(nodeId);
+          } else if (change.kind === "delete") {
+            baselineRef.current.delete(nodeId);
+            useSlateStore.getState().markNodeDeletedOnServer(nodeId);
+          }
+        });
+        saveChainRef.current = nextSave.catch(() => undefined);
+        pendingSaves.push(
+          nextSave.catch((error: unknown) => {
+            savedAll = false;
+            if (isRejectedMutation(error)) {
+              useSlateStore.getState().rollbackNode(nodeId);
+              showConflictError();
+              return;
+            }
+            showQueuedSaveError();
+          }),
+        );
+      }
+
+      // The chain above preserves write order; the loop drains edits made during an active flush.
+      // eslint-disable-next-line no-await-in-loop -- Wait for this batch before draining newer edits.
+      await Promise.all(pendingSaves);
     }
 
-    // The chain above preserves write order; this only waits for the completed batch.
-    await Promise.all(pendingSaves);
     const store = useSlateStore.getState();
     if (!savedAll) store.setHasQueuedChanges(true);
-    if (dirtyNodesRef.current.size === 0) store.setNodeSaving(false);
+    store.setNodeSaving(false);
     return savedAll;
   }, [actorId, slateId]);
 
@@ -126,6 +160,24 @@ export function useSlatePersistence(slateId: string, actorId: string | null, can
     { wait: 700 },
   );
 
+  const flushPendingNodes = useCallback(async () => {
+    const hadCacheError = useSlateStore.getState().hasLocalCacheError;
+    const [nodesSaved, cacheSaved] = await Promise.all([
+      flushDirtyNodes(),
+      flushCachedSlateItems(slateId).then(
+        (flushed) => {
+          if (flushed) markCacheSaved();
+          return flushed || !hadCacheError;
+        },
+        () => {
+          reportCacheFailure();
+          return false;
+        },
+      ),
+    ]);
+    return nodesSaved && cacheSaved;
+  }, [flushDirtyNodes, markCacheSaved, reportCacheFailure, slateId]);
+
   useEffect(() => {
     if (!canEdit || !actorId) return;
     baselineRef.current = new Map(
@@ -133,10 +185,21 @@ export function useSlatePersistence(slateId: string, actorId: string | null, can
     );
 
     const unsubscribe = useSlateStore.subscribe((state, previous) => {
-      // Store every local slate snapshot first; this is what makes a browser refresh recoverable.
-      cacheSlateItems(slateId, Object.values(state.nodes), Object.values(state.edges)).catch(
-        () => {},
-      );
+      if (state.nodes !== previous.nodes || state.edges !== previous.edges) {
+        const cacheWrite = cacheSlateItems(
+          slateId,
+          Object.values(state.nodes),
+          Object.values(state.edges),
+        );
+        if (cacheWritePromiseRef.current !== cacheWrite) {
+          cacheWritePromiseRef.current = cacheWrite;
+          cacheWrite.then(markCacheSaved, reportCacheFailure).finally(() => {
+            if (cacheWritePromiseRef.current === cacheWrite) {
+              cacheWritePromiseRef.current = null;
+            }
+          });
+        }
+      }
 
       for (const [nodeId, node] of Object.entries(state.nodes)) {
         if (node === previous.nodes[nodeId]) continue;
@@ -152,7 +215,6 @@ export function useSlatePersistence(slateId: string, actorId: string | null, can
           saved = { ...saved, content: node.content };
           baselineRef.current.set(nodeId, saved);
         }
-        if (!saved && !state.unsavedNodeIds.has(nodeId)) continue;
         if (saved && node.version > saved.version) {
           // This version came from the server, so update the baseline without echoing it back.
           if (dirtyNodesRef.current.has(nodeId)) {
@@ -167,20 +229,27 @@ export function useSlatePersistence(slateId: string, actorId: string | null, can
           baselineRef.current.set(nodeId, node);
           continue;
         }
+        if (!saved && !state.unsavedNodeIds.has(nodeId)) continue;
+        const persistenceNode = state.transientNodeIds.has(nodeId)
+          ? saved
+            ? { ...node, position: saved.position, dimensions: saved.dimensions }
+            : null
+          : node;
+        if (!persistenceNode) continue;
         if (
           saved &&
-          saved.content === node.content &&
-          saved.color === node.color &&
-          saved.position.x === node.position.x &&
-          saved.position.y === node.position.y &&
-          saved.dimensions.width === node.dimensions.width &&
-          saved.dimensions.height === node.dimensions.height
+          saved.content === persistenceNode.content &&
+          saved.color === persistenceNode.color &&
+          saved.position.x === persistenceNode.position.x &&
+          saved.position.y === persistenceNode.position.y &&
+          saved.dimensions.width === persistenceNode.dimensions.width &&
+          saved.dimensions.height === persistenceNode.dimensions.height
         )
           continue;
         if (!(nodeId in state.pendingSnapshots)) {
           useSlateStore.getState().setPendingNodeSnapshot(nodeId, saved ?? null);
         }
-        dirtyNodesRef.current.set(nodeId, node);
+        dirtyNodesRef.current.set(nodeId, persistenceNode);
         useSlateStore.getState().setNodeSaving(true);
         scheduleFlush();
       }
@@ -204,13 +273,31 @@ export function useSlatePersistence(slateId: string, actorId: string | null, can
     });
 
     return () => {
+      const currentStore = useSlateStore.getState();
+      if (currentStore.slateId === slateId) {
+        for (const nodeId of currentStore.transientNodeIds) {
+          const node = currentStore.nodes[nodeId];
+          if (node) currentStore.moveNode(nodeId, node.position);
+        }
+      }
       unsubscribe();
-      // Keep the local snapshot even if the component closes before the debounce fires.
+      flushCachedSlateItems(slateId).then((flushed) => {
+        if (flushed) markCacheSaved();
+      }, reportCacheFailure);
+      // Commit pending changes before this slate's persistence observer is removed.
       flushDirtyNodes();
     };
-  }, [actorId, canEdit, flushDirtyNodes, scheduleFlush, slateId]);
+  }, [
+    actorId,
+    canEdit,
+    flushDirtyNodes,
+    markCacheSaved,
+    reportCacheFailure,
+    scheduleFlush,
+    slateId,
+  ]);
 
-  return flushDirtyNodes;
+  return flushPendingNodes;
 }
 
 function showQueuedSaveError() {
