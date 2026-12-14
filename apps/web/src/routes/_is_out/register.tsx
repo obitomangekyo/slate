@@ -166,7 +166,7 @@ function RouteComponent() {
   const password = useWatch({ control, name: "password" });
   const { assessment, isChecking, meetsMinimum, label } = usePasswordStrength(password);
   const resendCooldown = useEmailResendCooldown(challenge?.resendAvailableAt);
-  const fieldsDisabled = registerMutation.isPending || Boolean(challenge);
+  const fieldsDisabled = registerMutation.isPending || !!challenge;
   const handleRegistrationSubmit = (values: RegistrationFormValues) => {
     // confirmPassword and the optional OTP value are form-only; only the shared API input is sent.
     const input: RegisterInput = {
@@ -326,7 +326,7 @@ function RouteComponent() {
           aria-invalid={fieldState.invalid}
           placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
           {...(assessment && { strengthScore: assessment.score })}
-          {...(label !== undefined && { strengthLabel: label })}
+          {...(label && { strengthLabel: label })}
         />
         {!challenge && (!assessment || assessment.score < MIN_PASSWORD_SCORE) && (
           <div className="space-y-2 pt-1">
@@ -418,7 +418,7 @@ function RouteComponent() {
         </p>
       </header>
 
-      {Boolean(error) && !challenge && (
+      {!!error && !challenge && (
         <Alert variant="destructive" className="mb-5">
           <AlertDescription>
             Google sign-up could not be completed. Please try again.

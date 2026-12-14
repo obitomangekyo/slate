@@ -46,12 +46,7 @@ export function SlateKeyboardActions({
 
   const createNoteAtCenter = useCallback(
     (event: KeyboardEvent) => {
-      if (
-        !canEdit ||
-        editingNodeId !== null ||
-        pendingDeleteNodeId !== null ||
-        isTextEntryTarget(event.target)
-      ) {
+      if (!canEdit || editingNodeId || pendingDeleteNodeId || isTextEntryTarget(event.target)) {
         return;
       }
 
@@ -79,9 +74,9 @@ export function SlateKeyboardActions({
       }
       if (
         !canEdit ||
-        editingNodeId !== null ||
-        pendingDeleteNodeId !== null ||
-        selectedNodeId === null ||
+        editingNodeId ||
+        pendingDeleteNodeId ||
+        !selectedNodeId ||
         isTextEntryTarget(event.target)
       ) {
         return;
@@ -109,12 +104,7 @@ export function SlateKeyboardActions({
 
   const handleUndo = useCallback(
     (event: KeyboardEvent) => {
-      if (
-        !canEdit ||
-        editingNodeId !== null ||
-        pendingDeleteNodeId !== null ||
-        isTextEntryTarget(event.target)
-      ) {
+      if (!canEdit || editingNodeId || pendingDeleteNodeId || isTextEntryTarget(event.target)) {
         return;
       }
 
@@ -127,12 +117,7 @@ export function SlateKeyboardActions({
 
   const handleRedo = useCallback(
     (event: KeyboardEvent) => {
-      if (
-        !canEdit ||
-        editingNodeId !== null ||
-        pendingDeleteNodeId !== null ||
-        isTextEntryTarget(event.target)
-      ) {
+      if (!canEdit || editingNodeId || pendingDeleteNodeId || isTextEntryTarget(event.target)) {
         return;
       }
 
@@ -146,12 +131,7 @@ export function SlateKeyboardActions({
 
   const chooseTool = useCallback(
     (tool: "select" | "note") => (event: KeyboardEvent) => {
-      if (
-        !canEdit ||
-        editingNodeId !== null ||
-        pendingDeleteNodeId !== null ||
-        isTextEntryTarget(event.target)
-      ) {
+      if (!canEdit || editingNodeId || pendingDeleteNodeId || isTextEntryTarget(event.target)) {
         return;
       }
       event.preventDefault();
@@ -182,12 +162,7 @@ export function SlateKeyboardActions({
   useKeyboardSequence("C", beginConnection, { singleKey: true });
   const runSlateAction = useCallback(
     (action: () => void) => (event: KeyboardEvent) => {
-      if (
-        !canEdit ||
-        editingNodeId !== null ||
-        pendingDeleteNodeId !== null ||
-        isTextEntryTarget(event.target)
-      ) {
+      if (!canEdit || editingNodeId || pendingDeleteNodeId || isTextEntryTarget(event.target)) {
         return;
       }
       event.preventDefault();

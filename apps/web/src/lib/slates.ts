@@ -94,7 +94,7 @@ export function slateDetailQueryOptions(slateId: string) {
           `/slates/${slateId}`,
         );
         const user = client.getQueryData<AuthUser | null>(authQueryOptions.queryKey);
-        const slate = await applyPendingSlateChanges(data.data.slate, user?.id ?? null);
+        const slate = await applyPendingSlateChanges(data.data.slate, user?.id);
         await safelyCacheSlate(slate);
         return slate;
       } catch (error) {
@@ -105,13 +105,13 @@ export function slateDetailQueryOptions(slateId: string) {
         const user = client.getQueryData<AuthUser | null>(authQueryOptions.queryKey);
         const canUseCached =
           cached?.isPublic ||
-          Boolean(
+          !!(
             user &&
-              cached &&
-              (cached.ownerId === user.id ||
-                cached.collaborators.some((person) => person.userId === user.id)),
+            cached &&
+            (cached.ownerId === user.id ||
+              cached.collaborators.some((person) => person.userId === user.id))
           );
-        if (cached && canUseCached) return applyPendingSlateChanges(cached, user?.id ?? null);
+        if (cached && canUseCached) return applyPendingSlateChanges(cached, user?.id);
         throw error;
       }
     },

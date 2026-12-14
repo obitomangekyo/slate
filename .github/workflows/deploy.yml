@@ -56,25 +56,62 @@ jobs:
           EMAIL_VERIFICATION_SECRET: ${{ secrets.EMAIL_VERIFICATION_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          MAIL_USER: ${{ secrets.MAIL_USER }}
-          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
-          WEB_APP_URL: ${{ vars.WEB_APP_URL }}
-          GOOGLE_REDIRECT_URI: ${{ vars.GOOGLE_REDIRECT_URI }}
-          CORS_ORIGINS: ${{ vars.WEB_APP_URL }}
+          MAIL_TRANSPORT: ${{ secrets.MAIL_TRANSPORT }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          WEB_APP_URL: ${{ secrets.WEB_APP_URL }}
+          GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
+          CORS_ORIGINS: ${{ secrets.WEB_APP_URL }}
         run: |
           # Fly secrets are imported before deploy so the new machine can start safely.
+          MAIL_TRANSPORT=${MAIL_TRANSPORT:-gmail}
           if [ -z "$FLY_APP_NAME" ]; then
             echo "::error::Set the FLY_API_APP variable for this GitHub environment."
             exit 1
           fi
           for name in MONGODB_URI REDIS_URL JWT_ACCESS_SECRET JWT_REFRESH_SECRET EMAIL_VERIFICATION_SECRET \
-            GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MAIL_USER MAIL_PASSWORD WEB_APP_URL GOOGLE_REDIRECT_URI; do
+            GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET WEB_APP_URL GOOGLE_REDIRECT_URI; do
             if [ -z "${!name}" ]; then
-              echo "::error::Set $name in the selected GitHub environment (as a secret, except WEB_APP_URL and GOOGLE_REDIRECT_URI, which are variables)."
+              echo "::error::Set $name as a secret in the selected GitHub environment."
               exit 1
             fi
           done
-          cat <<EOF | flyctl secrets import --app "$FLY_APP_NAME" --stage
+          case "$MAIL_TRANSPORT" in
+            gmail)
+              for name in GMAIL_USER GMAIL_APP_PASSWORD; do
+                if [ -z "${!name}" ]; then
+                  echo "::error::Set $name as a GitHub Environment secret when MAIL_TRANSPORT is gmail."
+                  exit 1
+                fi
+              done
+              ;;
+            smtp)
+              for name in SMTP_HOST SMTP_FROM; do
+                if [ -z "${!name}" ]; then
+                  echo "::error::Set $name as a GitHub Environment secret when MAIL_TRANSPORT is smtp."
+                  exit 1
+                fi
+              done
+              for name in SMTP_USER SMTP_PASSWORD; do
+                if [ -z "${!name}" ]; then
+                  echo "::error::Set $name as a GitHub Environment secret when MAIL_TRANSPORT is smtp."
+                  exit 1
+                fi
+              done
+              ;;
+            *)
+              echo "::error::MAIL_TRANSPORT must be gmail or smtp."
+              exit 1
+              ;;
+          esac
+          {
+          cat <<EOF
           MONGODB_URI=$MONGODB_URI
           REDIS_URL=$REDIS_URL
           JWT_ACCESS_SECRET=$JWT_ACCESS_SECRET
@@ -82,12 +119,22 @@ jobs:
           EMAIL_VERIFICATION_SECRET=$EMAIL_VERIFICATION_SECRET
           GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID
           GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET
-          MAIL_USER=$MAIL_USER
-          MAIL_PASSWORD=$MAIL_PASSWORD
+          MAIL_TRANSPORT=$MAIL_TRANSPORT
           WEB_APP_URL=$WEB_APP_URL
           GOOGLE_REDIRECT_URI=$GOOGLE_REDIRECT_URI
           CORS_ORIGINS=$CORS_ORIGINS
           EOF
+          case "$MAIL_TRANSPORT" in
+            gmail)
+              printf 'GMAIL_USER=%s\nGMAIL_APP_PASSWORD=%s\n' "$GMAIL_USER" "$GMAIL_APP_PASSWORD"
+              ;;
+            smtp)
+              printf 'SMTP_HOST=%s\nSMTP_PORT=%s\nSMTP_SECURE=%s\nSMTP_FROM=%s\n' \
+                "$SMTP_HOST" "${SMTP_PORT:-587}" "${SMTP_SECURE:-false}" "$SMTP_FROM"
+              printf 'SMTP_USER=%s\nSMTP_PASSWORD=%s\n' "$SMTP_USER" "$SMTP_PASSWORD"
+              ;;
+          esac
+          } | flyctl secrets import --app "$FLY_APP_NAME" --stage
           flyctl deploy . --config "${{ matrix.config }}" --app "$FLY_APP_NAME" --ha=true
 
       - name: Deploy web app

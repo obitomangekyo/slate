@@ -91,7 +91,7 @@ function RouteComponent() {
           <SlateTitleField slateId={slateId} title={slate.title} canEdit={canEdit} />
 
           <SlateDrawer
-            {...(user?.id !== undefined && { userId: user.id })}
+            {...(user?.id && { userId: user.id })}
             ownerId={slate.ownerId}
             collaborators={slate.collaborators}
             isPublic={slate.isPublic}
@@ -106,7 +106,7 @@ function RouteComponent() {
           edges={slate.edges}
           canEdit={canEdit}
           canViewHistory={canViewHistory}
-          actorId={user?.id ?? null}
+          {...(user?.id && { actorId: user.id })}
         />
       </main>
 

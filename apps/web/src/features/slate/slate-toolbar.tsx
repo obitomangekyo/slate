@@ -1,5 +1,5 @@
 import { Link, Minus, Plus } from "iconoir-react";
-import { type ComponentProps, useCallback, useMemo } from "react";
+import { type ComponentProps, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { ButtonGroup, ButtonGroupSeparator } from "#/components/ui/button-group";
 import {
@@ -10,16 +10,28 @@ import {
   CarouselPrevious,
 } from "#/components/ui/carousel";
 import { Kbd } from "#/components/ui/kbd";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "#/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { SlateActivityPopover } from "#/features/slate/slate-activity-popover";
 import { SlatePresenceAvatars } from "#/features/slate/slate-presence";
 import { SlateSyncIndicator } from "#/features/slate/slate-sync-indicator";
 import { useSlateStore } from "#/features/slate/useSlateStore";
+import { getConflictMode, setConflictMode } from "#/lib/slate-cache";
 import type { SlatePresence } from "#/lib/slate-socket";
 
 const TOOLBAR_CAROUSEL_OPTIONS = { align: "start", dragFree: true } satisfies ComponentProps<
   typeof Carousel
 >["opts"];
+const CONFLICT_MODE_ITEMS = [
+  { value: "merge", label: "Auto merge" },
+  { value: "review", label: "Review" },
+];
 
 // Keep the slate's everyday tools and its shared activity trail together in one floating dock.
 export function SlateToolbar({
@@ -41,7 +53,7 @@ export function SlateToolbar({
   exportNotes,
 }: {
   slateId: string;
-  actorId: string | null;
+  actorId?: string;
   presenceUsers: SlatePresence["users"];
   canEdit: boolean;
   canViewHistory: boolean;
@@ -61,6 +73,15 @@ export function SlateToolbar({
   const setActiveTool = useSlateStore((state) => state.setActiveTool);
   const canConnect = useSlateStore((state) => Object.keys(state.nodes).length > 1);
   const hasOtherCollaborators = presenceUsers.some((user) => user.userId !== actorId);
+  const [conflictMode, setConflictModeState] = useState<"merge" | "review">("merge");
+  useEffect(() => {
+    void getConflictMode().then(setConflictModeState);
+  }, []);
+  const handleConflictModeChange = useCallback((value: "merge" | "review" | null) => {
+    if (value !== "merge" && value !== "review") return;
+    setConflictModeState(value);
+    void setConflictMode(value);
+  }, []);
   const chooseSelectTool = useCallback(() => setActiveTool("select"), [setActiveTool]);
   const chooseNoteTool = useCallback(() => setActiveTool("note"), [setActiveTool]);
   const chooseConnectTool = useCallback(() => {
@@ -235,11 +256,27 @@ export function SlateToolbar({
           <CarouselItem className="flex basis-auto items-center gap-1 pl-0">
             {canEdit && (
               <>
-                <SlateSyncIndicator />
+                <SlateSyncIndicator slateId={slateId} {...(actorId && { actorId })} />
+                <Select
+                  value={conflictMode}
+                  onValueChange={handleConflictModeChange}
+                  items={CONFLICT_MODE_ITEMS}
+                >
+                  <SelectTrigger aria-label="Conflict handling" size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CONFLICT_MODE_ITEMS.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
               </>
             )}
-            <SlatePresenceAvatars users={presenceUsers} actorId={actorId} />
+            <SlatePresenceAvatars users={presenceUsers} {...(actorId && { actorId })} />
             {hasOtherCollaborators && (
               <ButtonGroupSeparator orientation="vertical" className="mx-1 h-5" />
             )}

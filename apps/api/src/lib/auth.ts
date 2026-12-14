@@ -98,9 +98,9 @@ export async function verifyRefreshToken(token: string) {
   try {
     // Return only the user ID needed to find and validate the saved session.
     const { payload } = await jwtVerify(token, REFRESH_SECRET);
-    return payload.sub ?? null;
+    return payload.sub;
   } catch {
-    return null;
+    return undefined;
   }
 }
 

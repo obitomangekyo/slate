@@ -6,9 +6,9 @@ import {
   SlateMutationSchema,
   SlateNoteNodeSchema,
 } from "@slate/shared";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { HttpError } from "#/lib/httpErrors";
-import { SlateEdgeModel } from "#/models/edge";
+import { type SlateEdgeDocument, SlateEdgeModel } from "#/models/edge";
 import { NodeModel } from "#/models/node";
 import { NoteModel } from "#/models/note";
 import { NoteRevisionModel } from "#/models/noteRevision";
@@ -22,10 +22,21 @@ import { publishSlateMutation } from "#/services/slateRealtime";
 export type SlateMutationResult = {
   mutationId: string;
   node?: ReturnType<typeof SlateNoteNodeSchema.parse>;
-  edge?: ReturnType<typeof SlateEdgeSchema.parse> | null;
+  edge?: ReturnType<typeof SlateEdgeSchema.parse>;
   deletedNodeId?: string;
   deletedEdgeId?: string;
 };
+
+type SlateMutationAction =
+  | "note.created"
+  | "note.edited"
+  | "note.moved"
+  | "note.color_changed"
+  | "note.resized"
+  | "note.deleted"
+  | "edge.created"
+  | "edge.updated"
+  | "edge.deleted";
 
 export async function applySlateMutationOnSlate(
   slateId: string,
@@ -55,24 +66,15 @@ async function applyOnSlate(
   const prior = await SlateActivityModel.findOne({ slateId, actorId: actor.id, mutationId }).lean();
   if (prior?.mutationResult) return prior.mutationResult;
 
-  let action:
-    | "note.created"
-    | "note.edited"
-    | "note.moved"
-    | "note.color_changed"
-    | "note.resized"
-    | "note.deleted"
-    | "edge.created"
-    | "edge.updated"
-    | "edge.deleted";
+  let action: SlateMutationAction;
   let nodeId: string;
   let summary: string;
   let before: unknown = null;
   let after: unknown = null;
-  let nodeVersion: number | null = null;
+  let nodeVersion: number | undefined;
   const result: SlateMutationResult = { mutationId };
   let node: ReturnType<typeof SlateNoteNodeSchema.parse> | undefined;
-  let edge: ReturnType<typeof SlateEdgeSchema.parse> | null | undefined;
+  let edge: ReturnType<typeof SlateEdgeSchema.parse> | undefined;
 
   if (mutation.entity === "slate") {
     const change = mutation.change;
@@ -132,108 +134,13 @@ async function applyOnSlate(
       nodeVersion = node.version;
     } else if (change.kind === "update") {
       if (!Types.ObjectId.isValid(change.nodeId)) throw new HttpError(400, "Invalid note ID.");
-      const slateNode = await NodeModel.findOne({
-        _id: change.nodeId,
-        slateId,
-        type: "note",
-      }).lean();
-      const current = slateNode ? await NoteModel.findOne({ nodeId: change.nodeId }).lean() : null;
-      const currentPlacement = await SlatePlacementModel.findOne({
-        nodeId: change.nodeId,
-        slateId,
-        version: change.version,
-      }).lean();
-      if (!slateNode || !current || !currentPlacement)
-        throw new HttpError(409, "This note changed elsewhere. Refresh the slate and try again.");
-      const { color, ...otherNoteChanges } = change.noteChanges;
-      const noteChanges = {
-        ...otherNoteChanges,
-        ...(color !== undefined && { color: color ?? DEFAULT_NOTE_COLOR }),
-      };
-      const position = change.placementChanges?.position;
-      const updated = Object.keys(noteChanges).length
-        ? await NoteModel.findOneAndUpdate(
-            { nodeId: change.nodeId },
-            { $set: { ...noteChanges, updatedBy: actor.id }, $inc: { version: 1 } },
-            { returnDocument: "after" },
-          ).lean()
-        : current;
-      const placement = position
-        ? await SlatePlacementModel.findOneAndUpdate(
-            { nodeId: change.nodeId, slateId, version: change.version },
-            { $set: { position }, $inc: { version: 1 } },
-            { returnDocument: "after" },
-          ).lean()
-        : currentPlacement;
-      if (!updated || !placement)
-        throw new HttpError(409, "This note changed elsewhere. Refresh the slate and try again.");
-      node = SlateNoteNodeSchema.parse({
-        id: change.nodeId,
-        slateId,
-        type: "note",
-        content: updated.content,
-        position: placement.position,
-        dimensions: updated.dimensions,
-        color: updated.color ?? DEFAULT_NOTE_COLOR,
-        votes: updated.votes,
-        version: placement.version,
-        updatedAt: updated.updatedAt.toISOString(),
-      });
-      if (Object.keys(noteChanges).length) {
-        const revision = await NoteRevisionModel.create({
-          slateId,
-          nodeId: change.nodeId,
-          actorId: actor.id,
-          actorName: actor.name,
-          content: updated.content,
-          color: updated.color ?? DEFAULT_NOTE_COLOR,
-          dimensions: updated.dimensions ?? DEFAULT_NOTE_DIMENSIONS,
-          sourceRevisionId: current.currentRevisionId ?? null,
-        });
-        await NoteModel.updateOne(
-          {
-            nodeId: change.nodeId,
-            version: updated.version,
-            collaborationGeneration: updated.collaborationGeneration ?? 0,
-            content: updated.content,
-          },
-          {
-            $set: { currentRevisionId: String(revision), historyRedoIds: [] },
-            ...(current.currentRevisionId && {
-              $push: { historyUndoIds: current.currentRevisionId },
-            }),
-          },
-        );
-      }
-      action =
-        position !== undefined
-          ? "note.moved"
-          : noteChanges.content !== undefined
-            ? "note.edited"
-            : noteChanges.color !== undefined
-              ? "note.color_changed"
-              : "note.resized";
-      summary =
-        action === "note.edited"
-          ? "edited a note"
-          : action === "note.color_changed"
-            ? "changed a note's color"
-            : action === "note.moved"
-              ? "moved a note"
-              : "resized a note";
-      before = {
-        content: current.content,
-        position: currentPlacement.position,
-        color: current.color ?? DEFAULT_NOTE_COLOR,
-        dimensions: current.dimensions,
-      };
-      after = {
-        content: updated.content,
-        position: placement.position,
-        color: updated.color ?? DEFAULT_NOTE_COLOR,
-        dimensions: updated.dimensions,
-      };
-      nodeVersion = placement.version;
+      const update = await applyNoteUpdateAtomically(slateId, change, actor);
+      node = update.node;
+      action = update.action;
+      summary = update.summary;
+      before = update.before;
+      after = update.after;
+      nodeVersion = node.version;
       nodeId = change.nodeId;
       result.node = node;
     } else {
@@ -355,7 +262,6 @@ async function applyOnSlate(
         await SlateEdgeModel.deleteOne({ _id: change.edgeId, slateId });
         action = "edge.deleted";
         summary = "removed a connection";
-        result.edge = null;
         result.deletedEdgeId = change.edgeId;
       }
     }
@@ -391,25 +297,188 @@ async function applyOnSlate(
   await publishSlateMutation(slateId, {
     mutationId,
     ...(result.node && { node: result.node }),
-    ...(edge !== undefined && { edge }),
+    ...(edge && { edge }),
     ...(result.deletedNodeId && { deletedNodeId: result.deletedNodeId }),
     ...(result.deletedEdgeId && { deletedEdgeId: result.deletedEdgeId }),
   });
   return result;
 }
 
-function edgeSnapshot(edge: {
-  _id: Types.ObjectId;
-  slateId: Types.ObjectId;
-  sourceNodeId: Types.ObjectId;
-  targetNodeId: Types.ObjectId;
-  label?: string | null;
-}) {
+type SlateNoteUpdate = Extract<
+  Extract<SlateMutation, { entity: "slate" }>["change"],
+  { kind: "update" }
+>;
+
+async function applyNoteUpdateAtomically(
+  slateId: string,
+  change: SlateNoteUpdate,
+  actor: { id: string; name: string },
+) {
+  const session = await mongoose.startSession();
+  try {
+    const result = await session.withTransaction(async () => {
+      const slateNode = await NodeModel.findOne({
+        _id: change.nodeId,
+        slateId,
+        type: "note",
+      })
+        .session(session)
+        .lean();
+      const current = slateNode
+        ? await NoteModel.findOne({ nodeId: change.nodeId }).session(session).lean()
+        : null;
+      const currentPlacement = await SlatePlacementModel.findOne({
+        nodeId: change.nodeId,
+        slateId,
+        version: change.version,
+      })
+        .session(session)
+        .lean();
+      if (!slateNode || !current || !currentPlacement) {
+        throw new HttpError(409, "This note changed elsewhere. Refresh the slate and try again.");
+      }
+
+      const { color, ...otherNoteChanges } = change.noteChanges;
+      const noteChanges = {
+        ...otherNoteChanges,
+        ...(color && { color }),
+      };
+      const hasNoteChanges = Object.keys(noteChanges).length > 0;
+      const position = change.placementChanges?.position;
+      const updated = hasNoteChanges
+        ? await NoteModel.findOneAndUpdate(
+            { nodeId: change.nodeId },
+            { $set: { ...noteChanges, updatedBy: actor.id }, $inc: { version: 1 } },
+            { returnDocument: "after", session },
+          ).lean()
+        : current;
+      const placement = await SlatePlacementModel.findOneAndUpdate(
+        { nodeId: change.nodeId, slateId, version: change.version },
+        {
+          ...(position && { $set: { position } }),
+          $inc: { version: 1 },
+        },
+        { returnDocument: "after", session },
+      ).lean();
+      if (!updated || !placement) {
+        throw new HttpError(409, "This note changed elsewhere. Refresh the slate and try again.");
+      }
+
+      if (hasNoteChanges) {
+        const revisions = await NoteRevisionModel.create(
+          [
+            {
+              slateId,
+              nodeId: change.nodeId,
+              actorId: actor.id,
+              actorName: actor.name,
+              content: updated.content,
+              color: updated.color ?? DEFAULT_NOTE_COLOR,
+              dimensions: updated.dimensions ?? DEFAULT_NOTE_DIMENSIONS,
+              ...(current.currentRevisionId && { sourceRevisionId: current.currentRevisionId }),
+            },
+          ],
+          { session },
+        );
+        const revision = revisions[0];
+        if (!revision) throw new Error("Note revision was not created.");
+        const pointerUpdate = await NoteModel.updateOne(
+          {
+            nodeId: change.nodeId,
+            version: updated.version,
+            collaborationGeneration: updated.collaborationGeneration ?? 0,
+            content: updated.content,
+          },
+          {
+            $set: { currentRevisionId: String(revision._id), historyRedoIds: [] },
+            ...(current.currentRevisionId && {
+              $push: { historyUndoIds: current.currentRevisionId },
+            }),
+          },
+          { session },
+        );
+        if (pointerUpdate.modifiedCount !== 1) {
+          throw new HttpError(409, "This note changed elsewhere. Refresh the slate and try again.");
+        }
+      }
+
+      const action: SlateMutationAction =
+        position !== undefined
+          ? "note.moved"
+          : noteChanges.content !== undefined
+            ? "note.edited"
+            : noteChanges.color !== undefined
+              ? "note.color_changed"
+              : "note.resized";
+      const summary =
+        action === "note.edited"
+          ? "edited a note"
+          : action === "note.color_changed"
+            ? "changed a note's color"
+            : action === "note.moved"
+              ? "moved a note"
+              : "resized a note";
+      const node = SlateNoteNodeSchema.parse({
+        id: change.nodeId,
+        slateId,
+        type: "note",
+        content: updated.content,
+        position: placement.position,
+        dimensions: updated.dimensions,
+        color: updated.color ?? DEFAULT_NOTE_COLOR,
+        votes: updated.votes,
+        version: placement.version,
+        updatedAt: updated.updatedAt.toISOString(),
+      });
+
+      return {
+        node,
+        action,
+        summary,
+        before: {
+          content: current.content,
+          position: currentPlacement.position,
+          color: current.color ?? DEFAULT_NOTE_COLOR,
+          dimensions: current.dimensions,
+        },
+        after: {
+          content: updated.content,
+          position: placement.position,
+          color: updated.color ?? DEFAULT_NOTE_COLOR,
+          dimensions: updated.dimensions,
+        },
+      };
+    });
+
+    if (!result) throw new Error("Note update transaction completed without a result.");
+    return result;
+  } catch (error) {
+    if (isUnsupportedMongoTransaction(error)) {
+      throw new HttpError(
+        503,
+        "Atomic note changes require MongoDB to run as a replica set or sharded cluster.",
+      );
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+}
+
+function isUnsupportedMongoTransaction(error: unknown) {
+  return typeof error === "object" && error !== null && "code" in error && error.code === 20;
+}
+
+function edgeSnapshot(
+  edge: {
+    _id: Types.ObjectId;
+  } & SlateEdgeDocument,
+) {
   return {
     id: edge._id.toString(),
     slateId: edge.slateId.toString(),
     sourceNodeId: edge.sourceNodeId.toString(),
     targetNodeId: edge.targetNodeId.toString(),
-    ...(edge.label && { label: edge.label }),
+    label: edge.label,
   };
 }

@@ -53,7 +53,7 @@ export function useSlateHistoryActions(
           }
           const store = useSlateStore.getState();
           if (result.kind === "slate") {
-            store.setEditingNode(null);
+            store.setEditingNode();
             store.mergeRemoteNodes([result.node]);
           } else if (result.kind === "edge") {
             // Replace or remove the local line with the exact version the server restored.

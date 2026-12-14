@@ -17,6 +17,15 @@ export function RootLayout() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
+  // Service workers are an enhancement; browsers without support keep using the website normally.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // A failed registration must not prevent the app from loading or working online.
+    });
+  }, []);
+
   // Recheck the server session and rerun route guards when another tab logs in or out.
   useEffect(
     () =>

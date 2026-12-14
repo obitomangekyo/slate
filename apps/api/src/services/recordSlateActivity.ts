@@ -24,7 +24,7 @@ export async function recordSlateActivity(input: Record<string, unknown>) {
       summary: activity.summary,
       before: activity.before,
       after: activity.after,
-      nodeVersion: activity.nodeVersion ?? null,
+      ...(activity.nodeVersion !== null && { nodeVersion: activity.nodeVersion }),
     });
   }
   return activity;

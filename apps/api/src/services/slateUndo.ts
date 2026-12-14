@@ -1,4 +1,4 @@
-import { DEFAULT_NOTE_COLOR, SlateEdgeSchema, SlateNoteNodeSchema } from "@slate/shared";
+import { SlateEdgeSchema, SlateNoteNodeSchema } from "@slate/shared";
 import { HttpError } from "#/lib/httpErrors";
 import { SlateEdgeModel } from "#/models/edge";
 import { NodeModel } from "#/models/node";
@@ -16,7 +16,7 @@ export type SlateUndoResult =
   | { kind: "deleted"; nodeId: string; message: string }
   | {
       kind: "edge";
-      edge: ReturnType<typeof SlateEdgeSchema.parse> | null;
+      edge?: ReturnType<typeof SlateEdgeSchema.parse>;
       edgeId: string;
       message: string;
     };
@@ -69,7 +69,7 @@ export async function undoSlateActivity(
     before: unknown,
     after: unknown,
     edgeId?: string,
-    edge?: ReturnType<typeof SlateEdgeSchema.parse> | null,
+    edge?: ReturnType<typeof SlateEdgeSchema.parse>,
   ) => {
     const now = new Date();
     activity.undoneAt = now;
@@ -108,8 +108,8 @@ export async function undoSlateActivity(
     if (kind === "edge")
       return {
         kind,
-        edge: edge ?? null,
-        edgeId: edgeId ?? "",
+        ...(edge && { edge }),
+        edgeId: edgeId || "",
         message: isRedo ? "Slate change redone." : "Slate change undone.",
       };
     if (kind === "deleted")
@@ -126,9 +126,9 @@ export async function undoSlateActivity(
         slateId,
         type: "note",
         content: note.content,
-        position: placement.position ?? { x: 0, y: 0 },
+        position: placement.position,
         dimensions: note.dimensions,
-        color: note.color ?? DEFAULT_NOTE_COLOR,
+        color: note.color,
         votes: note.votes,
         version: placement.version,
         updatedAt: note.updatedAt.toISOString(),
@@ -143,9 +143,9 @@ export async function undoSlateActivity(
     const edgeId = desired?.id ?? current?.id;
     if (!edgeId) throw new HttpError(409, "This connection has no saved snapshot.");
     const persisted = await SlateEdgeModel.findOne({ _id: edgeId, slateId }).lean();
-    const expectedExists = current !== null;
+    const expectedExists = !!current;
     if (
-      expectedExists !== Boolean(persisted) ||
+      expectedExists !== !!persisted ||
       (persisted &&
         current &&
         (persisted.sourceNodeId.toString() !== current.sourceNodeId ||

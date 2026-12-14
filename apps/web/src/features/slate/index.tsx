@@ -27,7 +27,7 @@ interface SlateProps {
   edges: SlateEdge[];
   canEdit: boolean;
   canViewHistory: boolean;
-  actorId: string | null;
+  actorId?: string;
 }
 
 export function Slate({ slateId, nodes, edges, canEdit, canViewHistory, actorId }: SlateProps) {
@@ -176,7 +176,7 @@ export function Slate({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
           <canvas ref={dotGridCanvasRef} className="pointer-events-none size-full" />
 
           {canEdit && activeTool === "connect" && (
-            <ConnectModeHint pending={Boolean(pendingEdgeSourceId)} />
+            <ConnectModeHint pending={!!pendingEdgeSourceId} />
           )}
 
           {/* Camera movement updates this whole layer and leaves note positions in slate space. */}
@@ -197,20 +197,20 @@ export function Slate({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
             />
             <SlateNotes
               screenToWorld={screenToWorld}
-              visibleWorldBounds={visibleWorldBounds}
+              {...(visibleWorldBounds && { visibleWorldBounds })}
               viewportRef={slateViewportRef}
               panCameraByScreenDistance={panCameraByScreenDistance}
               canEdit={canEdit}
-              actorId={actorId}
+              {...(actorId && { actorId })}
               flushPendingChanges={flushPendingChanges}
-              pendingEdgeSourceId={pendingEdgeSourceId}
+              {...(pendingEdgeSourceId && { pendingEdgeSourceId })}
             />
           </section>
         </div>
       </div>
       <SlateToolbar
         slateId={slateId}
-        actorId={actorId}
+        {...(actorId && { actorId })}
         presenceUsers={presenceUsers}
         canEdit={canEdit}
         canViewHistory={canViewHistory}
@@ -221,7 +221,7 @@ export function Slate({ slateId, nodes, edges, canEdit, canViewHistory, actorId 
         alignNotes={alignNotes}
         summarizeNotes={summarizeNotes}
         exportNotes={exportNotes}
-        historyPending={pendingDirection !== null}
+        historyPending={!!pendingDirection}
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
         onResetZoom={resetCamera}
@@ -280,13 +280,13 @@ function SlateNotes({
   pendingEdgeSourceId,
 }: {
   screenToWorld: (screenX: number, screenY: number) => { x: number; y: number };
-  visibleWorldBounds: VisibleWorldBounds | null;
+  visibleWorldBounds?: VisibleWorldBounds;
   viewportRef: RefObject<HTMLDivElement | null>;
   panCameraByScreenDistance: (x: number, y: number) => void;
   canEdit: boolean;
-  actorId: string | null;
+  actorId?: string;
   flushPendingChanges: () => Promise<boolean>;
-  pendingEdgeSourceId: string | null;
+  pendingEdgeSourceId?: string;
 }) {
   // Keep visible note IDs stable while their positions change inside the current bounds.
   const visibleNoteIds = useSlateStore(
@@ -311,9 +311,9 @@ function SlateNotes({
       viewportRef={viewportRef}
       panCameraByScreenDistance={panCameraByScreenDistance}
       canEdit={canEdit}
-      actorId={actorId}
+      {...(actorId && { actorId })}
       flushPendingChanges={flushPendingChanges}
-      pendingEdgeSourceId={pendingEdgeSourceId}
+      {...(pendingEdgeSourceId && { pendingEdgeSourceId })}
     />
   ));
 }

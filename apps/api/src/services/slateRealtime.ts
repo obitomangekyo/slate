@@ -37,9 +37,9 @@ import { stepSlateHistory } from "#/services/slateUndo";
 import { logger } from "#/utils/logger";
 
 interface SlateSocketData {
-  userId: string | null;
-  userName: string | null;
-  userColor: string | null;
+  userId: string | undefined;
+  userName: string | undefined;
+  userColor: string | undefined;
   presenceStatus: SlatePresenceStatus;
   joinedSlateIds: string[];
   editorSlateIds: string[];
@@ -50,15 +50,16 @@ interface SlateSocketData {
     string,
     {
       viewport: NonNullable<ReturnType<typeof SlateCursorPayloadSchema.parse>["viewport"]>;
-      position: ReturnType<typeof SlateCursorPayloadSchema.parse>["position"];
+      position?: NonNullable<ReturnType<typeof SlateCursorPayloadSchema.parse>["position"]>;
     }
   >;
 }
 
 const COLLABORATION_SEED_LEASE_MS = 15_000;
 
-let slateIo: Server<ClientToServerEvents, ServerToClientEvents, object, SlateSocketData> | null =
-  null;
+let slateIo:
+  | Server<ClientToServerEvents, ServerToClientEvents, object, SlateSocketData>
+  | undefined;
 
 // Attach the slate's live channel to the same HTTP server as the REST API.
 export async function attachSlateRealtime(httpServer: HttpServer) {
@@ -92,9 +93,9 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
         .find((part) => part.startsWith(`${ACCESS_COOKIE_NAME}=`));
       const token = accessCookie?.slice(ACCESS_COOKIE_NAME.length + 1);
       const user = token ? await verifyAccessToken(decodeURIComponent(token)) : null;
-      socket.data.userId = user?.id ?? null;
-      socket.data.userName = user?.name ?? null;
-      socket.data.userColor = user?.color ?? null;
+      socket.data.userId = user?.id;
+      socket.data.userName = user?.name;
+      socket.data.userColor = user?.color;
       socket.data.presenceStatus = "active";
       socket.data.joinedSlateIds = [];
       socket.data.editorSlateIds = [];
@@ -115,18 +116,19 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
       if (cursor.data.viewport) {
         socket.data.slateViewports[cursor.data.slateId] = {
           viewport: cursor.data.viewport,
-          position: cursor.data.position ?? null,
+          ...(cursor.data.position && { position: cursor.data.position }),
         };
       } else {
         delete socket.data.slateViewports[cursor.data.slateId];
       }
       socket.to(slateRoom(cursor.data.slateId)).emit(SOCKET_EVENTS.SLATE_CURSOR, {
-        ...cursor.data,
-        position: cursor.data.position ?? null,
+        slateId: cursor.data.slateId,
+        ...(cursor.data.viewport && { viewport: cursor.data.viewport }),
+        ...(cursor.data.position && { position: cursor.data.position }),
         sessionId: socket.id,
-        userId: socket.data.userId ?? socket.id,
-        name: socket.data.userName ?? "Guest",
-        color: socket.data.userColor ?? "#54776e",
+        userId: socket.data.userId || socket.id,
+        name: socket.data.userName || "Guest",
+        color: socket.data.userColor || "#54776e",
       });
     });
     socket.on(SOCKET_EVENTS.SLATE_PRESENCE_UPDATE, (input) => {
@@ -160,11 +162,9 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
             ackFailure("FORBIDDEN", "You cannot view this slate.", { status: 403 }),
           );
 
-        const canEdit = Boolean(
+        const canEdit = !!(
           slate.ownerId === userId ||
-            slate.collaborators.some(
-              (person) => person.userId === userId && person.role === "editor",
-            ),
+          slate.collaborators.some((person) => person.userId === userId && person.role === "editor")
         );
         if (!socket.data.joinedSlateIds.includes(slateId)) {
           socket.data.joinedSlateIds = [...socket.data.joinedSlateIds, slateId];
@@ -178,10 +178,11 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           socket.emit(SOCKET_EVENTS.SLATE_CURSOR, {
             slateId,
             sessionId: slateSocket.id,
-            userId: slateSocket.data.userId ?? slateSocket.id,
-            name: slateSocket.data.userName ?? "Guest",
-            color: slateSocket.data.userColor ?? "#54776e",
-            ...cursor,
+            userId: slateSocket.data.userId || slateSocket.id,
+            name: slateSocket.data.userName || "Guest",
+            color: slateSocket.data.userColor || "#54776e",
+            ...(cursor.viewport && { viewport: cursor.viewport }),
+            ...(cursor.position && { position: cursor.position }),
           });
         }
         if (canEdit && !socket.data.editorSlateIds.includes(slateId)) {
@@ -198,12 +199,10 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
       if (socket.data.joinedSlateIds.includes(slateId))
         socket.to(slateRoom(slateId)).emit(SOCKET_EVENTS.SLATE_CURSOR, {
           slateId,
-          userId: socket.data.userId ?? socket.id,
-          name: socket.data.userName ?? "Guest",
-          color: socket.data.userColor ?? "#54776e",
+          userId: socket.data.userId || socket.id,
+          name: socket.data.userName || "Guest",
+          color: socket.data.userColor || "#54776e",
           sessionId: socket.id,
-          viewport: null,
-          position: null,
         });
       delete socket.data.slateViewports[slateId];
       socket.leave(slateRoom(slateId));
@@ -328,7 +327,7 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           }
         }
         const latestState = await loadNoteCollaborationState(slateId, nodeId);
-        const shouldSeed = Boolean(claim && socket.data.editorSlateIds.includes(slateId));
+        const shouldSeed = !!(claim && socket.data.editorSlateIds.includes(slateId));
         if (shouldSeed) {
           socket.data.collaborationSeedNodeIds = [
             ...socket.data.collaborationSeedNodeIds,
@@ -337,7 +336,7 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
         }
         acknowledge(
           ackSuccess({
-            state: latestState,
+            ...(latestState && { state: latestState }),
             collaborationGeneration,
             shouldSeed,
             waiting: !latestState && !shouldSeed,
@@ -673,12 +672,12 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           return;
         }
         const slate = await SlateModel.findById(slateId).select("ownerId collaborators").lean();
-        const canEdit = Boolean(
+        const canEdit = !!(
           slate &&
-            (slate.ownerId === userId ||
-              slate.collaborators.some(
-                (person) => person.userId === userId && person.role === "editor",
-              )),
+          (slate.ownerId === userId ||
+            slate.collaborators.some(
+              (person) => person.userId === userId && person.role === "editor",
+            ))
         );
         if (!canEdit) {
           acknowledge(
@@ -711,8 +710,6 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           userId: socket.data.userId ?? socket.id,
           name: socket.data.userName ?? "Guest",
           color: socket.data.userColor ?? "#54776e",
-          viewport: null,
-          position: null,
         });
       socket.data.slateViewports = {};
       socket.data.joinedSlateIds = [];

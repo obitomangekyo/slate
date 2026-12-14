@@ -11,16 +11,16 @@ type AuditDetails = Record<string, unknown>;
 
 type AuditEventStart = {
   action: AuditAction;
-  actorId?: string | null;
+  actorId?: string;
   resourceType: AuditResourceType;
-  resourceId?: string | null;
+  resourceId?: string;
   before?: AuditDetails;
   details?: AuditDetails;
 };
 
 type AuditEventCompletion = {
-  actorId?: string | null;
-  resourceId?: string | null;
+  actorId?: string;
+  resourceId?: string;
   outcome?: AuditOutcome;
   statusCode?: number;
   after?: AuditDetails;
@@ -92,15 +92,16 @@ export async function runAuditedAction<TResult>(
   try {
     // Save the attempt first; if this write fails, the action below is never allowed to run.
     // Callers pass a small safe summary here, never passwords, cookies, tokens, or raw request bodies.
+    const actorId = event.actorId || req.user?.id;
     const auditEvent = await AuditEventModel.create({
       requestId,
-      actorId: event.actorId ?? req.user?.id ?? null,
+      ...(actorId && { actorId }),
       action: event.action,
       resourceType: event.resourceType,
-      resourceId: event.resourceId ?? null,
+      ...(event.resourceId && { resourceId: event.resourceId }),
       outcome: "started",
-      before: event.before ?? null,
-      details: event.details ?? null,
+      ...(event.before && { before: event.before }),
+      ...(event.details && { details: event.details }),
     });
     auditEventId = auditEvent._id;
   } catch (error) {
@@ -129,12 +130,14 @@ export async function runAuditedAction<TResult>(
 
   try {
     const completion = describeSuccess?.(result);
+    const actorId = completion?.actorId || event.actorId || req.user?.id;
+    const resourceId = completion?.resourceId || event.resourceId;
     await finalizeAuditEvent(auditEventId, {
       ...completion,
       outcome: completion?.outcome ?? "succeeded",
       statusCode: completion?.statusCode ?? 200,
-      actorId: completion?.actorId ?? event.actorId ?? req.user?.id ?? null,
-      resourceId: completion?.resourceId ?? event.resourceId ?? null,
+      ...(actorId && { actorId }),
+      ...(resourceId && { resourceId }),
       details: { ...event.details, ...completion?.details },
     });
   } catch (error) {
@@ -150,8 +153,8 @@ async function finalizeAuditEvent(
   completion: {
     outcome: AuditOutcome;
     statusCode: number;
-    actorId?: string | null;
-    resourceId?: string | null;
+    actorId?: string;
+    resourceId?: string;
     after?: AuditDetails;
     details?: AuditDetails;
   },
@@ -163,10 +166,10 @@ async function finalizeAuditEvent(
         outcome: completion.outcome,
         statusCode: completion.statusCode,
         completedAt: new Date(),
-        ...(completion.actorId !== undefined && { actorId: completion.actorId }),
-        ...(completion.resourceId !== undefined && { resourceId: completion.resourceId }),
-        ...(completion.after !== undefined && { after: completion.after }),
-        ...(completion.details !== undefined && { details: completion.details }),
+        ...(completion.actorId && { actorId: completion.actorId }),
+        ...(completion.resourceId && { resourceId: completion.resourceId }),
+        ...(completion.after && { after: completion.after }),
+        ...(completion.details && { details: completion.details }),
       },
     },
   );
