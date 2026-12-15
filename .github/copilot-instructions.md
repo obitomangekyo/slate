@@ -2,7 +2,7 @@
 
 ## Workspace and commands
 
-- Package manager/runtime: pnpm 12.25.1 and Node.js 26.13.1. pnpm is pinned in `package.json`; use pnpm workspace filters rather than invoking package managers inside apps.
+- Package manager/runtime: pnpm 12.29.0 and Node.js 26.15.0. pnpm is pinned in `package.json`; use pnpm workspace filters rather than invoking package managers inside apps.
 - Install dependencies with `pnpm install`.
 - Copy each app's `.env.example` to its `.env` for local development. Vite loads `apps/web/.env` for the local API proxy; the API dev process loads `apps/api/.env`. Keep private API secrets out of `VITE_*` variables.
 - Start both apps: `pnpm dev` (web at `http://localhost:3000`, API at `http://localhost:3001`).

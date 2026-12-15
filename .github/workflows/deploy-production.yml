@@ -229,7 +229,6 @@ jobs:
           GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
           CORS_ORIGINS: ${{ secrets.WEB_APP_URL }}
         run: |
-          MAIL_TRANSPORT=${MAIL_TRANSPORT:-gmail}
           {
           printf '%s\n' \
             "MONGODB_URI=$MONGODB_URI" \

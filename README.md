@@ -55,8 +55,8 @@ On Fly.io, the web image uses Nginx on Debian Trixie to serve the SPA shell and 
 
 ## Requirements
 
-- Node.js 26.13.1
-- pnpm 12.25.1
+- Node.js 26.15.0
+- pnpm 12.29.0
 - MongoDB replica set or sharded cluster, local or hosted (note edits and placement changes use transactions)
 - Redis, local or hosted, required for API startup and cross-instance Socket.IO fanout
 - Gmail (with an App Password) or an authenticated SMTP relay for email

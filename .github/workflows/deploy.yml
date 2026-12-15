@@ -12,27 +12,14 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Deploy ${{ matrix.service }} to ${{ github.event.workflow_run.head_branch }}
+  deploy-api:
+    name: Deploy api to ${{ github.event.workflow_run.head_branch }}
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: ${{ github.event.workflow_run.head_branch == 'dev' && 'development' || 'staging' }}
     concurrency:
-      group: fly-${{ github.event.workflow_run.head_branch }}-${{ matrix.service }}
+      group: fly-${{ github.event.workflow_run.head_branch }}-api
       cancel-in-progress: false
-    strategy:
-      # Build and deploy the web app and API as separate Fly apps.
-      matrix:
-        include:
-          # Each service uses its own Fly app name and deploy token.
-          - service: web
-            config: apps/web/fly.toml
-            app_variable: FLY_WEB_APP
-            token_secret: FLY_API_TOKEN_WEB
-          - service: api
-            config: apps/api/fly.toml
-            app_variable: FLY_API_APP
-            token_secret: FLY_API_TOKEN_API
 
     steps:
       - name: Checkout tested revision
@@ -45,10 +32,9 @@ jobs:
         uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Deploy API
-        if: matrix.service == 'api'
         env:
-          FLY_API_TOKEN: ${{ secrets[matrix.token_secret] }}
-          FLY_APP_NAME: ${{ vars[matrix.app_variable] }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN_API }}
+          FLY_APP_NAME: ${{ vars.FLY_API_APP }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           REDIS_URL: ${{ secrets.REDIS_URL }}
           JWT_ACCESS_SECRET: ${{ secrets.JWT_ACCESS_SECRET }}
@@ -70,7 +56,6 @@ jobs:
           CORS_ORIGINS: ${{ secrets.WEB_APP_URL }}
         run: |
           # Fly secrets are imported before deploy so the new machine can start safely.
-          MAIL_TRANSPORT=${MAIL_TRANSPORT:-gmail}
           if [ -z "$FLY_APP_NAME" ]; then
             echo "::error::Set the FLY_API_APP variable for this GitHub environment."
             exit 1
@@ -135,13 +120,30 @@ jobs:
               ;;
           esac
           } | flyctl secrets import --app "$FLY_APP_NAME" --stage
-          flyctl deploy . --config "${{ matrix.config }}" --app "$FLY_APP_NAME" --ha=true
+          flyctl deploy . --config apps/api/fly.toml --app "$FLY_APP_NAME" --ha=true
+
+  deploy-web:
+    name: Deploy web to ${{ github.event.workflow_run.head_branch }}
+    needs: deploy-api
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.workflow_run.head_branch == 'dev' && 'development' || 'staging' }}
+    concurrency:
+      group: fly-${{ github.event.workflow_run.head_branch }}-web
+      cancel-in-progress: false
+    steps:
+      - name: Checkout tested revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Setup flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Deploy web app
-        if: matrix.service == 'web'
         env:
-          FLY_API_TOKEN: ${{ secrets[matrix.token_secret] }}
-          FLY_APP_NAME: ${{ vars[matrix.app_variable] }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN_WEB }}
+          FLY_APP_NAME: ${{ vars.FLY_WEB_APP }}
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
@@ -157,7 +159,7 @@ jobs:
             echo "::error::Set the VITE_API_URL variable for this GitHub environment to the API origin used by the Nginx proxy."
             exit 1
           fi
-          flyctl deploy . --config "${{ matrix.config }}" --app "$FLY_APP_NAME" --ha=true \
+          flyctl deploy . --config apps/web/fly.toml --app "$FLY_APP_NAME" --ha=true \
             --build-arg "VITE_API_URL=$VITE_API_URL" \
             --build-arg "VITE_SITE_URL=$VITE_SITE_URL" \
             --build-arg "VITE_SENTRY_DSN=$VITE_SENTRY_DSN" \

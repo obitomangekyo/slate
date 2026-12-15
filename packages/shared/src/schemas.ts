@@ -290,10 +290,7 @@ export const SlateMutationSchema = z.discriminatedUnion("entity", [
           version: z.number().int().nonnegative(),
           noteChanges: z.object({
             content: z.string().optional(),
-            color: z
-              .string()
-              .regex(/^#[0-9a-fA-F]{6}$/)
-              .optional(),
+            color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
             position: PointSchema.optional(),
             dimensions: NoteDimensionsInputSchema.optional(),
           }),

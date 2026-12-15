@@ -367,6 +367,7 @@ async function sendQueuedChangeWithResolution(
       placement: { slateId, nodeId: id, position },
     };
   } else if (change.kind === "update") {
+    if (!change.node) throw new Error("The queued note is missing its content.");
     const changes = getNodeChanges(change.node, change.before);
     if (!changes) {
       await removeQueuedChange(change.key);
@@ -378,7 +379,7 @@ async function sendQueuedChangeWithResolution(
       kind: "update",
       nodeId: change.nodeId,
       version: change.version,
-      noteChanges,
+      noteChanges: { ...noteChanges, color: change.node.color },
       ...(position && { placementChanges: { position } }),
     };
   } else {
