@@ -1,17 +1,25 @@
 // Export shared auth contracts so both apps validate and type the same payloads.
 export type {
   AuthUser,
+  ConfirmPasswordResetInput,
   EmailVerificationChallenge,
   LoginInput,
+  PasswordResetRequestInput,
   RegisterInput,
   ResendEmailVerificationResponse,
+  ResendPasswordResetInput,
+  ResendPasswordResetResponse,
 } from "#/auth";
 export {
+  ConfirmPasswordResetInputSchema,
   EmailInputSchema,
   EmailVerificationChallengeSchema,
   LoginInputSchema,
+  PasswordResetRequestInputSchema,
   RegisterInputSchema,
   ResendEmailVerificationResponseSchema,
+  ResendPasswordResetInputSchema,
+  ResendPasswordResetResponseSchema,
   UserSchema,
 } from "#/auth";
 // Export common slate values and limits from one stable package entry point.

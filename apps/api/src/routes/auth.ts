@@ -1,5 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import { LoginInputSchema, RegisterInputSchema } from "@slate/shared";
+import {
+  ConfirmPasswordResetInputSchema,
+  LoginInputSchema,
+  PasswordResetRequestInputSchema,
+  RegisterInputSchema,
+  ResendPasswordResetInputSchema,
+} from "@slate/shared";
 import { type CookieOptions, Router } from "express";
 import { z } from "zod";
 import { env } from "#/env";
@@ -9,6 +15,11 @@ import { requireAuth } from "#/middleware/auth";
 import { validateRequest } from "#/middleware/validateRequest";
 import { runAuditedAction } from "#/services/audit";
 import { authenticateGoogle } from "#/services/auth/google";
+import {
+  confirmPasswordReset,
+  requestPasswordReset,
+  resendPasswordResetCode,
+} from "#/services/auth/passwordReset";
 import {
   createSession,
   loginWithPassword,
@@ -29,6 +40,76 @@ const VerifyEmailBodySchema = z.object({
   code: z.string().regex(/^[A-Za-z0-9]{6}$/, "Enter the six-character verification code."),
 });
 const ResendCodeBodySchema = z.object({ challengeId: z.string().min(1) });
+
+authRouter.post(
+  "/password-reset/request",
+  validateRequest(
+    z.object({ body: PasswordResetRequestInputSchema }),
+    (req) => ({ body: req.body }),
+    async (_req, res, { body }) => {
+      const result = await runAuditedAction(
+        _req,
+        { action: "auth.password_reset_requested", resourceType: "user" },
+        () => requestPasswordReset(body),
+        () => ({ after: { resetCodeRequested: true } }),
+      );
+      sendSuccess(
+        res,
+        200,
+        "If a password account matches that email, a reset code has been sent.",
+        result,
+      );
+    },
+  ),
+);
+
+authRouter.post(
+  "/password-reset/resend",
+  validateRequest(
+    z.object({ body: ResendPasswordResetInputSchema }),
+    (req) => ({ body: req.body }),
+    async (_req, res, { body }) => {
+      const result = await runAuditedAction(
+        _req,
+        { action: "auth.password_reset_resent", resourceType: "user" },
+        () => resendPasswordResetCode(body),
+        () => ({ after: { resetCodeResent: true } }),
+      );
+      sendSuccess(
+        res,
+        200,
+        "If the reset request is still valid, a new code has been sent.",
+        result,
+      );
+    },
+  ),
+);
+
+authRouter.post(
+  "/password-reset/confirm",
+  validateRequest(
+    z.object({ body: ConfirmPasswordResetInputSchema }),
+    (req) => ({ body: req.body }),
+    async (_req, res, { body }) => {
+      await runAuditedAction(
+        _req,
+        { action: "auth.password_reset", resourceType: "user" },
+        () => confirmPasswordReset(body),
+        (userId) => ({
+          actorId: userId,
+          resourceId: userId,
+          after: { passwordChanged: true, sessionsRevoked: true },
+        }),
+      );
+      sendSuccess(
+        res,
+        200,
+        "Password reset successfully. Please sign in with your new password.",
+        {},
+      );
+    },
+  ),
+);
 
 // Start Google's sign-in flow and store one-time values in browser-only cookies.
 authRouter.get("/google", (_req, res) => {

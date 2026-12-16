@@ -212,7 +212,7 @@ export function InviteCollaboratorsAction({
   canInviteEditor,
   onInvited,
 }: InviteCollaboratorsActionProps) {
-  const { slateId } = useParams({ from: "/_is_in/s/$slateId/" });
+  const { slateId } = useParams({ from: "/s/$slateId/" });
   const [inviteOpen, setInviteOpen] = useState(false);
   const inviteCollaborators = useInviteCollaboratorsMutation(slateId);
   const inviteForm = useForm<InviteFormInput, unknown, InviteForm>({

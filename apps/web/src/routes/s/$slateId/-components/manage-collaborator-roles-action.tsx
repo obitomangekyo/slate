@@ -78,7 +78,7 @@ function CollaboratorRoleRow({
 }
 
 function ManageCollaboratorRolesAction({ collaborators }: { collaborators: Collaborator[] }) {
-  const { slateId } = useParams({ from: "/_is_in/s/$slateId/" });
+  const { slateId } = useParams({ from: "/s/$slateId/" });
   const [open, setOpen] = useState(false);
   const updateRole = useUpdateCollaboratorRoleMutation(slateId);
   const handleRoleChange = useCallback(

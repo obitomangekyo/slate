@@ -1,7 +1,9 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { isAxiosError } from "axios";
 import { cn } from "cn";
 import { NavArrowLeft } from "iconoir-react";
+import { useMemo } from "react";
 import { buttonVariants } from "#/components/ui/button";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Slate } from "#/features/slate";
@@ -10,7 +12,7 @@ import { publicSlateQueryOptions, slateDetailQueryOptions } from "#/lib/slates";
 import { SlateDrawer } from "./-components/slate-drawer";
 import { SlateTitleField } from "./-components/slate-title-field";
 
-export const Route = createFileRoute("/_is_in/s/$slateId/")({
+export const Route = createFileRoute("/s/$slateId/")({
   // The slate loader waits for its data, so show its slate-shaped placeholder right away.
   pendingMs: 0,
   pendingMinMs: 250,
@@ -24,7 +26,14 @@ export const Route = createFileRoute("/_is_in/s/$slateId/")({
     const slateQuery = user
       ? slateDetailQueryOptions(params.slateId)
       : publicSlateQueryOptions(params.slateId);
-    return context.queryClient.query(slateQuery);
+    try {
+      return await context.queryClient.query(slateQuery);
+    } catch (error) {
+      if (isAxiosError(error) && [400, 404].includes(error.response?.status ?? 0)) {
+        throw notFound();
+      }
+      throw error;
+    }
   },
   head: ({ loaderData, params }) => ({
     meta: [{ title: `${loaderData?.title ?? params.slateId} · Slate` }],
@@ -64,6 +73,7 @@ function RouteComponent() {
   const { data: user } = useSuspenseQuery(authQueryOptions);
   const slateQuery = user ? slateDetailQueryOptions(slateId) : publicSlateQueryOptions(slateId);
   const { data: slate } = useSuspenseQuery(slateQuery);
+  const loginSearch = useMemo(() => ({ redirect: `/s/${slateId}` }), [slateId]);
   const isOwner = user?.id === slate.ownerId;
   const canViewHistory =
     isOwner || slate.collaborators.some((collaborator) => collaborator.userId === user?.id);
@@ -89,6 +99,21 @@ function RouteComponent() {
             <NavArrowLeft aria-hidden="true" />
           </Link>
           <SlateTitleField slateId={slateId} title={slate.title} canEdit={canEdit} />
+
+          {!user && (
+            <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+              <span className="text-muted border-line bg-paper-raised/90 hidden rounded-sm border px-2 py-2 text-xs md:inline-flex">
+                Public guest view
+              </span>
+              <Link
+                to="/login"
+                search={loginSearch}
+                className={cn(buttonVariants({ variant: "outline" }), "pointer-events-auto")}
+              >
+                Sign in
+              </Link>
+            </div>
+          )}
 
           <SlateDrawer
             {...(user?.id && { userId: user.id })}

@@ -158,9 +158,7 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           slate.ownerId === userId ||
           slate.collaborators.some((person) => person.userId === userId);
         if (!canView)
-          return acknowledge(
-            ackFailure("FORBIDDEN", "You cannot view this slate.", { status: 403 }),
-          );
+          return acknowledge(ackFailure("NOT_FOUND", "Slate not found.", { status: 404 }));
 
         const canEdit = !!(
           slate.ownerId === userId ||
@@ -231,9 +229,7 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           slate.ownerId === userId ||
           slate.collaborators.some((person) => person.userId === userId);
         if (!canView)
-          return acknowledge(
-            ackFailure("FORBIDDEN", "You cannot view this slate.", { status: 403 }),
-          );
+          return acknowledge(ackFailure("NOT_FOUND", "Slate not found.", { status: 404 }));
 
         await socket.join(presenceRoom(slateId));
         await publishSlatePresence(slateId);
@@ -622,7 +618,7 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           slate.ownerId === userId ||
           slate.collaborators.some((person) => person.userId === userId);
         if (!canView) {
-          acknowledge(ackFailure("FORBIDDEN", "You cannot vote on this slate.", { status: 403 }));
+          acknowledge(ackFailure("NOT_FOUND", "Slate not found.", { status: 404 }));
           return;
         }
         if (!(await NodeModel.exists({ _id: nodeId, slateId, type: "note" }))) {
@@ -671,7 +667,19 @@ export async function attachSlateRealtime(httpServer: HttpServer) {
           );
           return;
         }
-        const slate = await SlateModel.findById(slateId).select("ownerId collaborators").lean();
+        const slate = await SlateModel.findById(slateId)
+          .select("ownerId collaborators isPublic")
+          .lean();
+        const canView = !!(
+          slate &&
+          ((slate.isPublic ?? true) ||
+            slate.ownerId === userId ||
+            slate.collaborators.some((person) => person.userId === userId))
+        );
+        if (!canView) {
+          acknowledge(ackFailure("NOT_FOUND", "Slate not found.", { status: 404 }));
+          return;
+        }
         const canEdit = !!(
           slate &&
           (slate.ownerId === userId ||

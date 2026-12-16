@@ -12,11 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as Is_inRouteImport } from './routes/_is_in'
 import { Route as Is_outRouteImport } from './routes/_is_out'
 import { Route as Is_inIndexRouteImport } from './routes/_is_in/index'
+import { Route as Is_outForgotPasswordRouteImport } from './routes/_is_out/forgot-password'
 import { Route as Is_outLoginRouteImport } from './routes/_is_out/login'
 import { Route as Is_outRegisterRouteImport } from './routes/_is_out/register'
 import { Route as Is_inSIndexRouteImport } from './routes/_is_in/s/index'
 import { Route as Is_outInvitationsTokenRouteImport } from './routes/_is_out/invitations/$token'
-import { Route as Is_inSSlateIdIndexRouteImport } from './routes/_is_in/s/$slateId/index'
+import { Route as SSlateIdIndexRouteImport } from './routes/s/$slateId/index'
 
 const Is_inRoute = Is_inRouteImport.update({
   id: '/_is_in',
@@ -30,6 +31,11 @@ const Is_inIndexRoute = Is_inIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => Is_inRoute,
+} as any)
+const Is_outForgotPasswordRoute = Is_outForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => Is_outRoute,
 } as any)
 const Is_outLoginRoute = Is_outLoginRouteImport.update({
   id: '/login',
@@ -51,43 +57,47 @@ const Is_outInvitationsTokenRoute = Is_outInvitationsTokenRouteImport.update({
   path: '/invitations/$token',
   getParentRoute: () => Is_outRoute,
 } as any)
-const Is_inSSlateIdIndexRoute = Is_inSSlateIdIndexRouteImport.update({
+const SSlateIdIndexRoute = SSlateIdIndexRouteImport.update({
   id: '/s/$slateId/',
   path: '/s/$slateId/',
-  getParentRoute: () => Is_inRoute,
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof Is_inIndexRoute
+  '/forgot-password': typeof Is_outForgotPasswordRoute
   '/login': typeof Is_outLoginRoute
   '/register': typeof Is_outRegisterRoute
   '/invitations/$token': typeof Is_outInvitationsTokenRoute
   '/s/': typeof Is_inSIndexRoute
-  '/s/$slateId/': typeof Is_inSSlateIdIndexRoute
+  '/s/$slateId/': typeof SSlateIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof Is_inIndexRoute
+  '/forgot-password': typeof Is_outForgotPasswordRoute
   '/login': typeof Is_outLoginRoute
   '/register': typeof Is_outRegisterRoute
   '/invitations/$token': typeof Is_outInvitationsTokenRoute
   '/s': typeof Is_inSIndexRoute
-  '/s/$slateId': typeof Is_inSSlateIdIndexRoute
+  '/s/$slateId': typeof SSlateIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_is_in': typeof Is_inRouteWithChildren
   '/_is_out': typeof Is_outRouteWithChildren
+  '/_is_out/forgot-password': typeof Is_outForgotPasswordRoute
   '/_is_out/login': typeof Is_outLoginRoute
   '/_is_out/register': typeof Is_outRegisterRoute
   '/_is_in/': typeof Is_inIndexRoute
   '/_is_out/invitations/$token': typeof Is_outInvitationsTokenRoute
   '/_is_in/s/': typeof Is_inSIndexRoute
-  '/_is_in/s/$slateId/': typeof Is_inSSlateIdIndexRoute
+  '/s/$slateId/': typeof SSlateIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/forgot-password'
     | '/login'
     | '/register'
     | '/invitations/$token'
@@ -95,22 +105,30 @@ export interface FileRouteTypes {
     | '/s/$slateId/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/login' | '/register' | '/invitations/$token' | '/s' | '/s/$slateId'
+    | '/'
+    | '/forgot-password'
+    | '/login'
+    | '/register'
+    | '/invitations/$token'
+    | '/s'
+    | '/s/$slateId'
   id:
     | '__root__'
     | '/_is_in'
     | '/_is_out'
+    | '/_is_out/forgot-password'
     | '/_is_out/login'
     | '/_is_out/register'
     | '/_is_in/'
     | '/_is_out/invitations/$token'
     | '/_is_in/s/'
-    | '/_is_in/s/$slateId/'
+    | '/s/$slateId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   Is_inRoute: typeof Is_inRouteWithChildren
   Is_outRoute: typeof Is_outRouteWithChildren
+  SSlateIdIndexRoute: typeof SSlateIdIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -135,6 +153,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof Is_inIndexRouteImport
       parentRoute: typeof Is_inRoute
+    }
+    '/_is_out/forgot-password': {
+      id: '/_is_out/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof Is_outForgotPasswordRouteImport
+      parentRoute: typeof Is_outRoute
     }
     '/_is_out/login': {
       id: '/_is_out/login'
@@ -164,12 +189,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Is_outInvitationsTokenRouteImport
       parentRoute: typeof Is_outRoute
     }
-    '/_is_in/s/$slateId/': {
-      id: '/_is_in/s/$slateId/'
+    '/s/$slateId/': {
+      id: '/s/$slateId/'
       path: '/s/$slateId'
       fullPath: '/s/$slateId/'
-      preLoaderRoute: typeof Is_inSSlateIdIndexRouteImport
-      parentRoute: typeof Is_inRoute
+      preLoaderRoute: typeof SSlateIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -177,24 +202,24 @@ declare module '@tanstack/react-router' {
 interface Is_inRouteChildren {
   Is_inIndexRoute: typeof Is_inIndexRoute
   Is_inSIndexRoute: typeof Is_inSIndexRoute
-  Is_inSSlateIdIndexRoute: typeof Is_inSSlateIdIndexRoute
 }
 
 const Is_inRouteChildren: Is_inRouteChildren = {
   Is_inIndexRoute: Is_inIndexRoute,
   Is_inSIndexRoute: Is_inSIndexRoute,
-  Is_inSSlateIdIndexRoute: Is_inSSlateIdIndexRoute,
 }
 
 const Is_inRouteWithChildren = Is_inRoute._addFileChildren(Is_inRouteChildren)
 
 interface Is_outRouteChildren {
+  Is_outForgotPasswordRoute: typeof Is_outForgotPasswordRoute
   Is_outLoginRoute: typeof Is_outLoginRoute
   Is_outRegisterRoute: typeof Is_outRegisterRoute
   Is_outInvitationsTokenRoute: typeof Is_outInvitationsTokenRoute
 }
 
 const Is_outRouteChildren: Is_outRouteChildren = {
+  Is_outForgotPasswordRoute: Is_outForgotPasswordRoute,
   Is_outLoginRoute: Is_outLoginRoute,
   Is_outRegisterRoute: Is_outRegisterRoute,
   Is_outInvitationsTokenRoute: Is_outInvitationsTokenRoute,
@@ -206,6 +231,7 @@ const Is_outRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   Is_inRoute: Is_inRouteWithChildren,
   Is_outRoute: Is_outRouteWithChildren,
+  SSlateIdIndexRoute: SSlateIdIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -26,7 +26,7 @@ type SlateDrawerProps = Pick<SlateDetail, "ownerId" | "collaborators" | "isPubli
 function SlateDrawer({ userId, ownerId, collaborators, isPublic }: SlateDrawerProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const navigate = useNavigate({ from: "/s/$slateId/" });
-  const { slateId } = useParams({ from: "/_is_in/s/$slateId/" });
+  const { slateId } = useParams({ from: "/s/$slateId/" });
   const updateSlate = useUpdateSlateMutation();
 
   const isOwner = userId === ownerId;

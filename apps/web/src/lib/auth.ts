@@ -2,9 +2,13 @@ import type {
   ApiErrorResponse,
   ApiSuccessResponse,
   AuthUser,
+  ConfirmPasswordResetInput,
   LoginInput,
+  PasswordResetRequestInput,
   RegisterInput,
   ResendEmailVerificationResponse,
+  ResendPasswordResetInput,
+  ResendPasswordResetResponse,
 } from "@slate/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type AxiosError, isAxiosError } from "axios";
@@ -55,6 +59,46 @@ export function useLoginMutation() {
       // Update the shared current-user cache so protected routes see the new session.
       queryClient.setQueryData(authQueryOptions.queryKey, user);
       notifyAuthChanged();
+    },
+  });
+}
+
+export function useRequestPasswordResetMutation() {
+  return useMutation<
+    ResendPasswordResetResponse,
+    AxiosError<ApiErrorResponse>,
+    PasswordResetRequestInput
+  >({
+    mutationFn: async (input) => {
+      const { data } = await api.post<ApiSuccessResponse<ResendPasswordResetResponse>>(
+        "/auth/password-reset/request",
+        input,
+      );
+      return data.data;
+    },
+  });
+}
+
+export function useResendPasswordResetMutation() {
+  return useMutation<
+    ResendPasswordResetResponse,
+    AxiosError<ApiErrorResponse>,
+    ResendPasswordResetInput
+  >({
+    mutationFn: async (input) => {
+      const { data } = await api.post<ApiSuccessResponse<ResendPasswordResetResponse>>(
+        "/auth/password-reset/resend",
+        input,
+      );
+      return data.data;
+    },
+  });
+}
+
+export function useConfirmPasswordResetMutation() {
+  return useMutation<void, AxiosError<ApiErrorResponse>, ConfirmPasswordResetInput>({
+    mutationFn: async (input) => {
+      await api.post("/auth/password-reset/confirm", input);
     },
   });
 }

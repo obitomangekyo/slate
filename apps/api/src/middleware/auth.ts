@@ -85,7 +85,7 @@ export function requireSlateAccess(minRole: CollaboratorRole) {
           details: { requiredRole: minRole, reason: "not_a_collaborator" },
         },
         async () => {
-          throw new HttpError(403, "Access denied");
+          throw new HttpError(404, "Slate not found");
         },
       );
       return;

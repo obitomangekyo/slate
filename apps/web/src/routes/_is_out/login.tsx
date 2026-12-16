@@ -40,6 +40,7 @@ const loginErrorFields: readonly FieldPath<LoginInput>[] = ["email", "password"]
 const loginSearchSchema = z.object({
   redirect: z.string().optional(),
   error: z.string().optional(),
+  reset: z.enum(["success"]).optional(),
 });
 
 export const Route = createFileRoute("/_is_out/login")({
@@ -64,7 +65,7 @@ export const Route = createFileRoute("/_is_out/login")({
 function RouteComponent() {
   // Keep form state and the verification challenge on the same page after a login attempt.
   const navigate = Route.useNavigate();
-  const { redirect: redirectTo, error: oauthError } = Route.useSearch();
+  const { redirect: redirectTo, error: oauthError, reset } = Route.useSearch();
   const loginMutation = useLoginMutation();
   const verifyEmailMutation = useVerifyEmailMutation();
   const resendMutation = useResendEmailVerificationMutation();
@@ -243,6 +244,13 @@ function RouteComponent() {
           <AlertDescription>{oauthErrorMessage}</AlertDescription>
         </Alert>
       )}
+      {reset === "success" && (
+        <Alert className="mb-5">
+          <AlertDescription>
+            Your password has been reset. Sign in with your new password.
+          </AlertDescription>
+        </Alert>
+      )}
 
       <FieldGroup>
         {!verification && (
@@ -319,13 +327,20 @@ function RouteComponent() {
                 </Button>
               </>
             ) : (
-              <Button
-                type="submit"
-                disabled={!isValid || loginMutation.isPending}
-                className="w-full"
-              >
-                {loginMutation.isPending ? "Signing in..." : "Sign in"}
-              </Button>
+              <>
+                <p className="text-right text-xs">
+                  <Link to="/forgot-password" className="text-mineral font-medium hover:underline">
+                    Forgot password?
+                  </Link>
+                </p>
+                <Button
+                  type="submit"
+                  disabled={!isValid || loginMutation.isPending}
+                  className="w-full"
+                >
+                  {loginMutation.isPending ? "Signing in..." : "Sign in"}
+                </Button>
+              </>
             )}
           </FieldGroup>
         </form>

@@ -26,6 +26,12 @@ const userSchema = new Schema(
     emailVerificationAttempts: { type: Number, default: 0, select: false },
     emailVerificationAttemptsResetAt: { type: Date, default: null, select: false },
     emailVerificationResendAt: { type: Date, default: null, select: false },
+    passwordResetChallengeId: { type: String, default: null, select: false },
+    passwordResetCodeHash: { type: String, default: null, select: false },
+    passwordResetExpiresAt: { type: Date, default: null, select: false },
+    passwordResetAttempts: { type: Number, default: 0, select: false },
+    passwordResetAttemptsResetAt: { type: Date, default: null, select: false },
+    passwordResetResendAt: { type: Date, default: null, select: false },
     name: {
       type: String,
       required: true,

@@ -7,6 +7,12 @@ const verificationTemplate = Handlebars.compile(
   // Read the same template from source in development and copied build output in production.
   readFileSync(new URL("../email-templates/verification-code.hbs", import.meta.url), "utf8"),
 );
+const passwordResetTemplate = Handlebars.compile(
+  readFileSync(new URL("../email-templates/password-reset-code.hbs", import.meta.url), "utf8"),
+);
+const slateInvitationTemplate = Handlebars.compile(
+  readFileSync(new URL("../email-templates/slate-invitation.hbs", import.meta.url), "utf8"),
+);
 
 function createMailTransport() {
   if (mailConfig.MAIL_TRANSPORT === "gmail") {
@@ -52,19 +58,36 @@ export async function sendVerificationCode(email: string, code: string) {
   });
 }
 
+export async function sendPasswordResetCode(email: string, code: string) {
+  await transporter.sendMail({
+    from: { name: "Slate", address: fromAddress },
+    to: email,
+    subject: "Your Slate password reset code",
+    text: `Your six-character Slate password reset code is ${code}. Enter it exactly as shown. It expires in 10 minutes. If you didn't request this, you can ignore this email.`,
+    html: passwordResetTemplate({ email, code }),
+  });
+}
+
 export async function sendSlateInvitation(
   email: string,
   slateTitle: string,
   invitationUrl: string,
+  inviterName: string,
+  role: "editor" | "viewer",
 ) {
-  // Escape values that are inserted into HTML so titles and links stay inert text.
-  const safeTitle = Handlebars.escapeExpression(slateTitle);
-  const safeUrl = Handlebars.escapeExpression(invitationUrl);
+  const permission = role === "editor" ? "edit" : "view";
+  const roleLabel = role === "editor" ? "Can edit" : "Can view only";
   await transporter.sendMail({
     from: { name: "Slate", address: fromAddress },
     to: email,
-    subject: `Invitation to ${slateTitle}`,
-    text: `You were invited to collaborate on ${slateTitle}. Open this link to review the invitation: ${invitationUrl}. The link expires in seven days.`,
-    html: `<p>You were invited to collaborate on <strong>${safeTitle}</strong>.</p><p><a href="${safeUrl}">Review invitation</a></p><p>This link expires in seven days.</p>`,
+    subject: `${inviterName} invited you to ${slateTitle} on Slate`,
+    text: `${inviterName} invited you to ${permission} "${slateTitle}" on Slate. Review the invitation: ${invitationUrl}. This invitation expires in seven days.`,
+    html: slateInvitationTemplate({
+      slateTitle,
+      invitationUrl,
+      inviterName,
+      permission,
+      roleLabel,
+    }),
   });
 }

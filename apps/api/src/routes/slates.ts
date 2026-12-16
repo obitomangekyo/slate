@@ -65,7 +65,7 @@ slatesRouter.get("/public/:slateId", async (req, res) => {
     return;
   }
   if (!(slate.isPublic ?? true)) {
-    sendGeneralError(res, 403, "This slate is private");
+    sendGeneralError(res, 404, "Slate not found");
     return;
   }
   const [records, edges] = await Promise.all([
@@ -218,6 +218,8 @@ slatesRouter.post(
                   email,
                   slate.title,
                   `${env.WEB_APP_URL}/invitations/${token}`,
+                  req.user?.name ?? "A Slate collaborator",
+                  role,
                 );
                 return { email, role, sent: true };
               } catch {
@@ -635,7 +637,7 @@ slatesRouter.get(
             details: { reason: "private_slate_not_shared" },
           },
           async () => {
-            throw new HttpError(403, "Access denied");
+            throw new HttpError(404, "Slate not found");
           },
         );
         return;

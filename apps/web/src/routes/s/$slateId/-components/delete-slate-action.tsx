@@ -28,7 +28,7 @@ const alertDialogTriggerRender = (
 );
 
 export function DeleteSlateAction({ onDeleted }: DeleteSlateActionProps) {
-  const { slateId } = useParams({ from: "/_is_in/s/$slateId/" });
+  const { slateId } = useParams({ from: "/s/$slateId/" });
   const deleteSlate = useDeleteSlateMutation();
   const [deleteOpen, setDeleteOpen] = useState(false);
 
